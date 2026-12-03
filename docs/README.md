@@ -59,6 +59,42 @@ dfcontrol.sh monitor
 
 dfcontrol.sh status
 
+# besides RUNNING/DEAD/STOPPED per app, status shows the DataFilter settings
+# read from the OKS file (dfSession.data.xml, or $DATAFILTER_OKS_DATA_XML):
+#
+#   DataFilter settings (OKS test/config/dfSession.data.xml)
+#     filter         : ROI (roi_peak_threshold=100, roi_channel_window=10)
+#     filter level   : frame level
+#     filter_threads : 8
+#     input dir      : /lcg/storage19/test-area/dune/trigger_records/sourcehdf5  (json: hdf5_files_list.json)
+#     output dir     : /tmp/lcg/storage18/dune/chen
+#     running DF matches these settings
+#
+# - filter: ROI, or "ADC threshold (adc_threshold=...)" if enable_roi_filter=0;
+#   filter level: frame or fragment level (enable_frame_filter).
+# - settings missing from the OKS file show the schema default, "(default)".
+# - input: with is_from_storage=1 the input dir (TRD storage_pathname) is shown;
+#   otherwise "input : generated (is_from_storage=0, generate_trigger_record=1,
+#   generate_time_slice=1)" and no input dir is needed or checked.
+# - input dir (TRD storage_pathname) and output dir (FRW odir) are checked on
+#   the TRD / FRW host (ssh if remote):
+#     "-- WARNING: directory does not exist on <host>"
+# - start (and supervisord start / supervise restarts) refuses to run trd/frw
+#   when their input (is_from_storage=1 only) / output directory is missing,
+#   and prints the fix, e.g.:
+#     ERROR: output directory does not exist on 127.0.0.1: /tmp/no_such_dir
+#       Create it, or set FilterResultWriter_0 odir in .../dfSession.data.xml, e.g.:
+#         mkdir -p /tmp/datafilter/output
+#         <attr name="odir" type="string" val="/tmp/datafilter/output"/>
+#     Not started.
+#   (input: mkdir -p /tmp/datafilter/input, copy a raw .hdf5 there -- files are
+#    picked once older than 1 h -- and set TRDispatcher_0 storage_pathname.)
+#   To start anyway (e.g. the dir is created later): dfcontrol.sh -f start
+#   (-f/--force may appear anywhere on the command line).
+# - if DF is running, its settings at conf (logs/df.log) are compared with the
+#   OKS file; OKS is only read at conf, so after an edit status prints
+#     "running DF uses: ROI, frame level, filter_threads=8 -- restart to apply OKS"
+
 # to get help
 
 ./dfcontrol.sh 

@@ -6,7 +6,10 @@
 #   start   [app...]         -- start all apps (or named subset) in order
 #   stop    [app...]         -- graceful stop (SIGTERM then SIGKILL after 10 s)
 #   restart [app...]         -- stop then start
-#   status                   -- show RUNNING/DEAD/STOPPED with PID and host
+#   -f, --force start ...    -- start even if the input/output directory is
+#                               missing (otherwise start refuses)
+#   status                   -- show RUNNING/DEAD/STOPPED with PID and host,
+#                               plus the DataFilter settings (OKS vs running DF)
 #   log     [app...]         -- tail live logs (all apps if none named)
 #   monitor                  -- tmux split: HDF5 dir watch + 4 log tails
 #   supervise [--opts]       -- watchdog: restarts crashed apps
@@ -144,6 +147,31 @@ if frw_obj is not None:
     else:
         warn("FilterResultWriter instance has no 'odir' attribute; keeping hardcoded OUTPUT_DIR")
 
+# DataFilter / TRDispatcher settings for "status" (schema default if unset).
+def attr_val(obj, name):
+    a = obj.find("attr[@name='{}']".format(name)) if obj is not None else None
+    return a.get("val") if a is not None else None
+
+def norm(v):
+    return {"true": "1", "false": "0"}.get(v.lower(), v)
+
+for name, dflt in (("enable_roi_filter", "1"), ("enable_frame_filter", "0"),
+                   ("filter_threads", "1"), ("roi_peak_threshold", "100"),
+                   ("roi_channel_window", "10"), ("adc_threshold", "9130")):
+    v = attr_val(app_obj.get("df"), name)
+    emit("_OKS_CFG_" + name, norm(v) if v is not None else dflt)
+    if v is None:
+        emit("_OKS_CFGDEF_" + name, "1")
+for name in ("storage_pathname", "json_file"):
+    v = attr_val(app_obj.get("trd"), name)
+    emit("_OKS_CFG_" + name, v if v is not None else "n/a")
+emit("_OKS_CFG_odir", attr_val(app_obj.get("frw"), "odir") or "n/a")
+for name in ("is_from_storage", "generate_trigger_record", "generate_time_slice"):
+    v = attr_val(app_obj.get("trd"), name)
+    emit("_OKS_CFG_" + name, norm(v) if v is not None else "0")
+    if v is None:
+        emit("_OKS_CFGDEF_" + name, "1")
+
 conn_type = {}
 conn_addr = {}
 for obj in root.findall("obj[@class='NetworkConnection']"):
@@ -222,6 +250,16 @@ for _k in frw fo trd df; do
 done
 unset _k _v _OKS_APP_frw _OKS_APP_fo _OKS_APP_trd _OKS_APP_df _OKS_SESSION _OKS_OUTPUT_DIR \
       _OKS_HOST_frw _OKS_HOST_fo _OKS_HOST_trd _OKS_HOST_df
+# DataFilter settings shown by "status" (CFGDEF[name]=1: schema default).
+declare -A CFG=() CFGDEF=()
+for _k in enable_roi_filter enable_frame_filter filter_threads roi_peak_threshold \
+          roi_channel_window adc_threshold storage_pathname json_file odir \
+          is_from_storage generate_trigger_record generate_time_slice; do
+    _v="_OKS_CFG_$_k";    CFG[$_k]="${!_v:-}"
+    _v="_OKS_CFGDEF_$_k"; CFGDEF[$_k]="${!_v:-}"
+    unset "_OKS_CFG_$_k" "_OKS_CFGDEF_$_k"
+done
+unset _k _v
 
 # Use supervisord if both supervisord and supervisorctl are available
 USE_SUPERVISORD=0
@@ -449,6 +487,7 @@ do_start() {
         start_extras=1
     fi
     cd "$INVOKE_DIR" || { echo "Cannot cd to $INVOKE_DIR"; exit 1; }
+    check_dirs "${keys[@]}" || { echo "Not started."; exit 1; }
     for k in "${keys[@]}"; do
         start_one "$k"
         # brief pause between apps so sockets bind before the next connects
@@ -469,6 +508,101 @@ do_stop() {
         done
     else
         for k in "${keys[@]}"; do stop_one "$k"; done
+    fi
+}
+
+# Filter / filter-level text for the given enable_roi_filter, enable_frame_filter.
+_filter_desc() {
+    if [ "$1" = "1" ]; then
+        echo "ROI (roi_peak_threshold=${CFG[roi_peak_threshold]}, roi_channel_window=${CFG[roi_channel_window]})"
+    else
+        echo "ADC threshold (adc_threshold=${CFG[adc_threshold]})"
+    fi
+}
+_gran_desc() { [ "$1" = "1" ] && echo "frame level" || echo "fragment level"; }
+_def() { [ -n "${CFGDEF[$1]:-}" ] && echo " (default)"; }
+# Output dir FRW really uses: OKS odir (DATAFILTER_OUTPUT_DIR is script-only).
+_out_dir() { [ "${CFG[odir]:-n/a}" != "n/a" ] && echo "${CFG[odir]}" || echo "$OUTPUT_DIR"; }
+# True if dir $2 exists on app $1's host (ssh if remote).
+_dir_exists() {
+    local host; host=$(get_app_host "$1")
+    if _is_local "$host"; then
+        [ -d "$2" ]
+    else
+        ssh $_SSH_OPTS "$host" "test -d '$2'" 2>/dev/null
+    fi
+}
+_dir_warn() {
+    _dir_exists "$1" "$2" || echo "  -- WARNING: directory does not exist on $(get_app_host "$1")"
+}
+
+# Refuse to start trd/frw when their input/output dir is missing; prints the
+# fix with a /tmp example. Returns 1 if any dir among the given apps is
+# missing, unless -f/--force was given (then only warns).
+check_dirs() {
+    local rc=0 k in_dir out_dir
+    in_dir="${CFG[storage_pathname]}"; out_dir="$(_out_dir)"
+    for k in "$@"; do
+        if [ "$k" = "trd" ] && [ "${CFG[is_from_storage]}" = "1" ] && ! _dir_exists trd "$in_dir"; then
+            rc=1
+            cat <<EOM
+ERROR: input directory does not exist on $(get_app_host trd): $in_dir
+  Create it, or set TRDispatcher_0 storage_pathname in $OKS_DATA_XML, e.g.:
+    mkdir -p /tmp/datafilter/input
+    cp <raw file>.hdf5 /tmp/datafilter/input/   # picked once older than 1 h
+    <attr name="storage_pathname" type="string" val="/tmp/datafilter/input"/>
+EOM
+        fi
+        if [ "$k" = "frw" ] && ! _dir_exists frw "$out_dir"; then
+            rc=1
+            cat <<EOM
+ERROR: output directory does not exist on $(get_app_host frw): $out_dir
+  Create it, or set FilterResultWriter_0 odir in $OKS_DATA_XML, e.g.:
+    mkdir -p /tmp/datafilter/output
+    <attr name="odir" type="string" val="/tmp/datafilter/output"/>
+EOM
+        fi
+    done
+    if [ "$rc" -ne 0 ]; then
+        if [ "${FORCE:-0}" = "1" ]; then
+            echo "-f/--force: starting anyway."
+            return 0
+        fi
+        echo "Use 'dfcontrol.sh -f start' to start anyway."
+    fi
+    return $rc
+}
+
+# DataFilter settings from OKS; if DF runs, compare with what it loaded at conf
+# (df.log conf line) -- OKS is only read at conf, so edits need a restart.
+print_df_settings() {
+    echo "  DataFilter settings (OKS ${OKS_DATA_XML#$WORK_DIR/sourcecode/datafilter/})"
+    echo "    filter         : $(_filter_desc "${CFG[enable_roi_filter]}")$(_def enable_roi_filter)"
+    echo "    filter level   : $(_gran_desc "${CFG[enable_frame_filter]}")$(_def enable_frame_filter)"
+    echo "    filter_threads : ${CFG[filter_threads]}$(_def filter_threads)"
+    # is_from_storage wins over the generate_* flags (TRD ignores them then).
+    if [ "${CFG[is_from_storage]}" = "1" ]; then
+        echo "    input dir      : ${CFG[storage_pathname]}  (json: ${CFG[json_file]})$(_dir_warn trd "${CFG[storage_pathname]}")"
+    else
+        echo "    input          : generated (is_from_storage=0$(_def is_from_storage), generate_trigger_record=${CFG[generate_trigger_record]}$(_def generate_trigger_record), generate_time_slice=${CFG[generate_time_slice]}$(_def generate_time_slice))"
+    fi
+    echo "    output dir     : $(_out_dir)$(_dir_warn frw "$(_out_dir)")"
+
+    local pid=""; [ -f "$(pid_file df)" ] && pid=$(cat "$(pid_file df)")
+    local host="localhost"; [ -f "$(host_file df)" ] && host=$(cat "$(host_file df)")
+    local log="$LOG_DIR/df.log"
+    [ -n "$pid" ] && _remote_alive "$host" "$pid" && [ -f "$log" ] || return 0
+    local conf workers roi frame
+    conf=$(grep -a "DataFilter: adc_threshold=" "$log" | tail -1)
+    workers=$(grep -ao "[0-9]* filter worker(s)" "$log" | tail -1 | awk '{print $1}')
+    [ -n "$conf" ] || return 0
+    roi=$(sed -n 's/.*enable_roi_filter=\([01]\).*/\1/p' <<<"$conf")
+    frame=$(sed -n 's/.*enable_frame_filter=\([01]\).*/\1/p' <<<"$conf")
+    if [ "$roi" != "${CFG[enable_roi_filter]}" ] || [ "$frame" != "${CFG[enable_frame_filter]}" ] \
+       || { [ -n "$workers" ] && [ "$workers" != "${CFG[filter_threads]}" ]; }; then
+        echo "    running DF uses: $([ "$roi" = "1" ] && echo ROI || echo "ADC threshold"), $(_gran_desc "$frame"), filter_threads=${workers:-?} -- restart to apply OKS"
+    else
+        echo "    running DF matches these settings"
     fi
 }
 
@@ -498,6 +632,7 @@ do_status() {
     elif [ -n "$oi_pid" ]; then
         echo "  DEAD     dfinflux (df_to_influx.py)  PID=$oi_pid  host=localhost (stale)"
     fi
+    print_df_settings
 }
 
 do_log() {
@@ -612,6 +747,7 @@ _supervisord_running() {
 
 do_start_supervisord() {
     cd "$INVOKE_DIR" || { echo "Cannot cd to $INVOKE_DIR"; exit 1; }
+    check_dirs "${START_ORDER[@]}" || { echo "Not started."; exit 1; }
     generate_supervisord_conf
     if ! _supervisord_running; then
         supervisord -c "$SUPERVISORD_CONF"
@@ -645,6 +781,7 @@ do_status_supervisord() {
         state=$(supervisorctl -c "$SUPERVISORD_CONF" status "$k" 2>/dev/null | awk '{print $2}')
         printf "  %-8s %s (%s)  host=%s\n" "${state:-UNKNOWN}" "$k" "${BIN[$k]}" "$host"
     done
+    print_df_settings
 }
 
 # --- supervise: auto-restart crashed apps ---
@@ -771,6 +908,10 @@ supervise_restart_one() {
     local bk="${SUP_BACKOFF[$key]:-1}"
     SUP_HISTORY[$key]="${SUP_HISTORY[$key]:-} $now"
     sup_log "restart attempt $(( n + 1 ))/$SUPERVISE_MAX_RESTARTS for $key (backoff was ${bk}s)"
+    if ! check_dirs "$key" >>"$SUPERVISE_LOG" 2>&1; then
+        sup_log "$key not restarted: input/output directory missing (see above)"
+        return
+    fi
     start_one "$key"
     SUP_LAST_START[$key]="$now"
     local next=$(( bk * 2 ))
@@ -870,6 +1011,17 @@ cmd_supervise() {
 }
 
 # --- main ---
+# -f / --force (anywhere on the line): start even if input/output dir is missing.
+FORCE=0
+_args=()
+for _a in "$@"; do
+    case "$_a" in
+        -f|--force) FORCE=1 ;;
+        *) _args+=("$_a") ;;
+    esac
+done
+set -- "${_args[@]}"
+unset _a _args
 cmd="${1:-}"
 shift || true
 
