@@ -103,9 +103,6 @@ struct DataFilterAlgothrims {
       TLOG() << "DataFilterAlgothrims: TR has no fragments, dropping";
       return nullptr;
     }
-    TLOG() << "DataFilterAlgothrims: processing TR with " << frags.size()
-           << " fragments, adc_threshold=" << adc_threshold;
-
     // Collect trigger metadata from first fragment
     std::uint64_t trig_num{0};
     std::uint64_t trig_ts{0};
@@ -113,6 +110,9 @@ struct DataFilterAlgothrims {
       trig_num = frags.at(0)->get_trigger_number();
       trig_ts = frags.at(0)->get_trigger_timestamp();
     }
+    TLOG() << "DataFilterAlgothrims: processing TR with " << frags.size()
+           << " fragments, adc_threshold=" << adc_threshold
+           << " trigger=" << trig_num;
 
     // If the TR has WIBEth fragments and ALL are rejected, drop the whole TR
     // (including non-WIBEth payload). frame_level_filter selects whole-
@@ -159,9 +159,8 @@ struct DataFilterAlgothrims {
       } else if (enable_roi_filter) {
         // Fragment-level ROI: keep the fragment if ProcessROIWide flags at
         // least one channel, instead of the flat adc_threshold check.
-        auto roi = roi_filter.ProcessROIWide(*fptr);
         const bool any_in_roi =
-            std::ranges::any_of(roi, [](const auto &kv) { return kv.second; });
+            roi_filter.ProcessROIWide(*fptr, /*any_only=*/true).any();
         if (any_in_roi) {
           kept_wibeth.push_back(std::move(mutable_frags[i]));
         } else {
@@ -361,9 +360,8 @@ private:
       const auto *frame = reinterpret_cast<const WIBEthFrame *>(
           payload + fi * sizeof(WIBEthFrame));
 
-      auto roi = roi_filter.ProcessROIFrame(*frame);
       const bool passed =
-          std::ranges::any_of(roi, [](const auto &kv) { return kv.second; });
+          roi_filter.ProcessROIFrame(*frame, /*any_only=*/true).any();
 
       if (passed) {
         pieces.emplace_back(
