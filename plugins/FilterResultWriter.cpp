@@ -772,10 +772,13 @@ std::atomic<size_t> total_msgs_received{0};
     const size_t actually_received = total_msgs_received.load();
     const size_t actually_written = written_trs.size();
 
-    if (actually_received < total_expected) {
+    // Filtered TRs already lowered total_expected via write_tr(0), so a gap
+    // left after the watchdog/stop is a real loss (TRD or DF -> FRW).
+    const bool missing = actually_received < total_expected;
+    if (missing) {
       TLOG() << "FRW: received " << actually_received << "/" << total_expected
              << " TRs — " << (total_expected - actually_received)
-             << " filtered upstream by DataFilter (expected)";
+             << " missing (lost upstream); cycle marked kWriteFailed";
     }
     if (actually_written < actually_received) {
       TLOG() << "WARNING: wrote only " << actually_written << "/"
@@ -787,9 +790,9 @@ std::atomic<size_t> total_msgs_received{0};
         time_point_to_string(std::chrono::system_clock::now());
     final_bk_info.conn_id = single_connection;
     final_bk_info.from_id = "FilterResultWriter";
-    // kFileCompleted: every received TR was written or hit a per-TR content
-    // error. kWriteFailed: nothing was written (infra failure) -- keeps
-    // TRD's 30s retry backoff active.
+    // kFileCompleted: every expected TR was received and written (or hit a
+    // per-TR content error). kWriteFailed: TRs missing or write failures --
+    // keeps TRD's 30s retry backoff active.
     const size_t actually_processed = actually_written + tr_write_errors;
     if (tr_write_errors > 0)
       TLOG() << "FRW: " << tr_write_errors
@@ -799,7 +802,7 @@ std::atomic<size_t> total_msgs_received{0};
     // showed up before the watchdog fired -- orphaned, not a success.
     const bool orphaned = (actually_received == 0 && total_expected > 0);
     final_bk_info.tr_status =
-        (!orphaned && actually_processed >= actually_received)
+        (!orphaned && !missing && actually_processed >= actually_received)
             ? to_string(TRStatus::kFileCompleted)
             : to_string(TRStatus::kWriteFailed);
     final_bk_info.run_number = m_run_number.load();
@@ -813,9 +816,12 @@ std::atomic<size_t> total_msgs_received{0};
         {"trs_dispatched_by_trd", std::to_string(bk_total_tr)});
     final_bk_info.tr_header_info.push_back(
         {"trs_filtered_upstream",
-         std::to_string(static_cast<size_t>(bk_total_tr) > actually_received
-                            ? static_cast<size_t>(bk_total_tr) - actually_received
+         std::to_string(static_cast<size_t>(bk_total_tr) > total_expected
+                            ? static_cast<size_t>(bk_total_tr) - total_expected
                             : 0)});
+    final_bk_info.tr_header_info.push_back(
+        {"trs_missing",
+         std::to_string(missing ? total_expected - actually_received : 0)});
     if (df_cycle_id != UINT64_MAX)
       final_bk_info.file_attributes_info.push_back(
           {"df_cycle_id", std::to_string(df_cycle_id)});

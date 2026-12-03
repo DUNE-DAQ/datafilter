@@ -10,6 +10,7 @@
 
 #include "TRDispatcher.hpp"
 
+#include <future>
 #include <iomanip>
 
 namespace dunedaq::datafilter {
@@ -244,7 +245,9 @@ void TRDispatcher::do_start(const data_t &) {
                                 : bk.entry_id;
         final_bk.from_id =
             waiter->is_hdf5_mode ? "trdispatcher" : "trdispatcher";
-        final_bk.tr_status = to_string(TRStatus::kReRecorded);
+        const int lost = waiter->trs_lost.load();
+        final_bk.tr_status = to_string(lost > 0 ? TRStatus::kWriteFailed
+                                                : TRStatus::kReRecorded);
         final_bk.run_number = bk.run_number;
         final_bk.tr_header_info.push_back(
             {"run number", std::to_string(bk.run_number)});
@@ -253,6 +256,9 @@ void TRDispatcher::do_start(const data_t &) {
             final_bk.file_attributes_info.push_back(kv);
             break;
           }
+        if (lost > 0)
+          final_bk.file_attributes_info.push_back(
+              {"trs_lost_by_trd", std::to_string(lost)});
         if (!waiter->file_send_list.empty())
           final_bk.file_send_list = waiter->file_send_list;
         try {
@@ -260,8 +266,9 @@ void TRDispatcher::do_start(const data_t &) {
               dunedaq::get_iom_sender<dunedaq::datafilter::BookKeeping>(
                   m_bk_connection_o);
           bk_sender->send(std::move(final_bk), std::chrono::milliseconds(2000));
-          TLOG() << "TRD always-on BK cb: sent final BK (kReRecorded) seq="
-                 << seq;
+          TLOG() << "TRD always-on BK cb: sent final BK ("
+                 << (lost > 0 ? "kWriteFailed" : "kReRecorded")
+                 << ") seq=" << seq;
         } catch (const std::exception &e) {
           TLOG() << "TRD always-on BK cb: final BK send failed: " << e.what();
         }
@@ -271,8 +278,9 @@ void TRDispatcher::do_start(const data_t &) {
       // a TOCTOU window exists where the file is neither in-flight nor in the
       // JSON, letting the polling loop re-dispatch it.
       if (waiter->is_hdf5_mode && waiter->got_reply.load()) {
-        if (bk.tr_status == to_string(TRStatus::kFileCompleted) ||
-            bk.tr_status == to_string(TRStatus::kReRecorded)) {
+        const bool frw_ok = bk.tr_status == to_string(TRStatus::kFileCompleted) ||
+                            bk.tr_status == to_string(TRStatus::kReRecorded);
+        if (frw_ok && waiter->trs_lost.load() == 0) {
           try {
             dunedaq::datafilter::HDF5FromStorage s(waiter->storage_pathname,
                                                    waiter->json_file);
@@ -284,7 +292,8 @@ void TRDispatcher::do_start(const data_t &) {
           }
         } else {
           TLOG() << "TRD always-on BK cb: WriteJSON skipped -- FRW status="
-                 << bk.tr_status << " for " << waiter->h5_filename;
+                 << bk.tr_status << ", TRs lost in TRD="
+                 << waiter->trs_lost.load() << " for " << waiter->h5_filename;
           // Hold off re-dispatch for 30 s so a persistent write failure
           // does not spin the dispatch loop at full speed.
           {
@@ -1075,9 +1084,12 @@ void TRDispatcher::send_tr() {
                     create_trigger_record(trig_num));
 
                 TLOG() << "Start sending  trigger record";
-                info->sender->try_send(
-                    std::move(temp_record),
-                    std::chrono::milliseconds(m_send_timeout_ms));
+                if (!info->sender->try_send(
+                        std::move(temp_record),
+                        std::chrono::milliseconds(m_send_timeout_ms))) {
+                  TLOG() << "TRD: TR send timed out for generated trigger "
+                         << trig_num << "; TR lost";
+                }
                 TLOG() << "End sending trigger record";
                 ++info->messages_sent;
                 {
@@ -1217,8 +1229,11 @@ void TRDispatcher::send_ts() {
   }
 
   TLOG() << "Sending generated TimeSlice " << ts_num;
-  ts_sender->try_send(create_time_slice(ts_num),
-                      std::chrono::milliseconds(m_send_timeout_ms));
+  if (!ts_sender->try_send(create_time_slice(ts_num),
+                           std::chrono::milliseconds(m_send_timeout_ms))) {
+    TLOG() << "TRD: TS send timed out for generated TimeSlice " << ts_num
+           << "; TS lost";
+  }
   TLOG() << "TS send done.";
 }
 
@@ -1326,6 +1341,8 @@ bool TRDispatcher::send_tr_from_hdf5file() {
 
   if (m_cx.tr_tracking_tx.empty()) {
     TLOG() << "TR_tracking2 to DF is empty.";
+    std::lock_guard<std::mutex> lk(m_bk_waiters_mtx);
+    m_bk_waiters.erase(h5_bk_seq);
     return false;
   }
   TLOG() << "m_cx.tr_tracking_tx " << m_cx.tr_tracking_tx.front();
@@ -1392,7 +1409,6 @@ bool TRDispatcher::send_tr_from_hdf5file() {
                                                  &tracking_mutex,
                                                  &h5_send_failed]() {
           bool complete_received = false;
-          bool all_sends_ok = true;
 
           std::ostringstream oss;
           while (!complete_received) {
@@ -1424,47 +1440,102 @@ bool TRDispatcher::send_tr_from_hdf5file() {
             TLOG() << oss.str();
             oss.str("");
 
-            for (auto const &rid : records) {
+            using clk = std::chrono::steady_clock;
+            const auto ms = [](clk::time_point a, clk::time_point b) {
+              return std::chrono::duration<double, std::milli>(b - a).count();
+            };
+            // One-TR lookahead: TR n+1 is read while TR n is sent. Only one
+            // read is in flight at a time, so HDF5 stays single-threaded.
+            struct Read {
+              HDF5RawDataFile::record_id_set::value_type rid;
+              trigger_record_ptr_t tr;
+              std::string err;
+              double read_ms{0};
+            };
+            const auto read_one = [&h5_file, ms](auto rid) {
+              Read r{rid, nullptr, "", 0};
+              const auto t_read = clk::now();
               try {
                 auto tr = h5_file.get_trigger_record(rid);
-
-                if (tr.get_fragments_ref().empty()) {
-                  TLOG() << "TR " << rid.first << "," << rid.second
-                         << " has no fragments, skipping.";
-                  all_sends_ok = false;
-                  continue;
-                }
-
-                m_trigger_number =
-                    tr.get_fragments_ref().at(0)->get_trigger_number();
-                m_run_number = tr.get_fragments_ref().at(0)->get_run_number();
-                TLOG() << "Trigger number " << m_trigger_number
-                       << " run_number " << m_run_number;
                 // SERIALIZE
-                auto bytes = dunedaq::serialization::serialize(
-                    tr, dunedaq::serialization::kMsgPack);
+                // auto bytes = dunedaq::serialization::serialize(
+                //     tr, dunedaq::serialization::kMsgPack);
                 // DESERIALIZE
-                auto deserialized =
-                    dunedaq::serialization::deserialize<trigger_record_ptr_t>(
-                        bytes);
-
-                try {
-                  info->sender->try_send(std::move(deserialized),
-                                         std::chrono::milliseconds(50));
-                } catch (const std::exception &e) {
-                  TLOG() << "try_send failed for trigger record " << rid.first
-                         << "," << rid.second << ": " << e.what()
-                         << " — will not mark source file as "
-                            "transferred.";
-                  all_sends_ok = false;
-                }
+                // auto deserialized =
+                //     dunedaq::serialization::deserialize<trigger_record_ptr_t>(
+                //         bytes);
+                // Move instead of the ser/deser round trip (two 57 MB copies).
+                if (!tr.get_fragments_ref().empty())
+                  r.tr = std::make_unique<daqdataformats::TriggerRecord>(std::move(tr));
               } catch (const std::exception &e) {
-                TLOG() << "get_trigger_record failed for rid " << rid.first
-                       << "," << rid.second << ": " << e.what()
+                r.err = e.what();
+              }
+              r.read_ms = ms(t_read, clk::now());
+              return r;
+            };
+
+            auto it = records.begin();
+            auto next = std::async(std::launch::async, read_one, *it);
+            while (it != records.end()) {
+              const auto t_wait = clk::now();
+              Read cur = next.get();
+              const double read_delay_ms = ms(t_wait, clk::now());
+              if (++it != records.end())
+                next = std::async(std::launch::async, read_one, *it);
+
+              if (!cur.err.empty()) {
+                TLOG() << "get_trigger_record failed for rid " << cur.rid.first
+                       << "," << cur.rid.second << ": " << cur.err
                        << " — skipping this TR, will not mark "
                           "file transferred.";
-                all_sends_ok = false;
+                ++h5_waiter->trs_lost;
+                continue;
               }
+              if (!cur.tr) {
+                TLOG() << "TR " << cur.rid.first << "," << cur.rid.second
+                       << " has no fragments, skipping.";
+                ++h5_waiter->trs_lost;
+                continue;
+              }
+
+              m_trigger_number =
+                  cur.tr->get_fragments_ref().at(0)->get_trigger_number();
+              m_run_number = cur.tr->get_fragments_ref().at(0)->get_run_number();
+              TLOG() << "Trigger number " << m_trigger_number
+                     << " run_number " << m_run_number;
+
+              const auto t_send = clk::now();
+              try {
+                // try_send reports a timeout by returning false, not by
+                // throwing; on false the TR is not consumed, so retry it.
+                constexpr int kSendAttempts = 3;
+                bool sent = false;
+                for (int attempt = 1; attempt <= kSendAttempts && !sent; ++attempt) {
+                  sent = info->sender->try_send(std::move(cur.tr),
+                                                std::chrono::milliseconds(50));
+                  if (!sent)
+                    TLOG() << "TRD: TR send timed out for trigger "
+                           << m_trigger_number << " (attempt " << attempt
+                           << "/" << kSendAttempts << ")";
+                }
+                if (!sent) {
+                  TLOG() << "TRD: TR lost for trigger " << m_trigger_number
+                         << " (record " << cur.rid.first << ","
+                         << cur.rid.second << "); file will not be marked "
+                         << "transferred";
+                  ++h5_waiter->trs_lost;
+                }
+              } catch (const std::exception &e) {
+                TLOG() << "try_send failed for trigger record " << cur.rid.first
+                       << "," << cur.rid.second << ": " << e.what()
+                       << " — will not mark source file as "
+                          "transferred.";
+                ++h5_waiter->trs_lost;
+              }
+              TLOG() << "TRD TR timing trigger=" << m_trigger_number
+                     << " read_ms=" << cur.read_ms
+                     << " read_delay_ms=" << read_delay_ms
+                     << " send_ms=" << ms(t_send, clk::now());
             }
 
             ++info->messages_sent;
@@ -1484,6 +1555,10 @@ bool TRDispatcher::send_tr_from_hdf5file() {
 
           TLOG() << "TRD: HDF5 TR send thread done for " << m_input_h5_filename
                  << " (seq=" << h5_bk_seq << ")";
+          if (const int lost = h5_waiter->trs_lost.load(); lost > 0)
+            TLOG() << "TRD: " << lost << "/" << records_size << " TRs of "
+                   << m_input_h5_filename
+                   << " not sent; cycle will be marked failed";
           ++info->messages_sent;
         }));
       });

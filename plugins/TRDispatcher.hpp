@@ -190,6 +190,9 @@ private:
     // always-on BK callback releases on completion. Meaningless when
     // is_hdf5_mode is true.
     bool is_ts_waiter{false};
+    // HDF5 mode: TRs of this file that could not be read or sent; > 0 makes
+    // the cycle end as failed (no WriteJSON, backoff and retry).
+    std::atomic<int> trs_lost{0};
   };
   std::unordered_map<uint64_t, std::shared_ptr<CycleWaiter>> m_bk_waiters;
   std::mutex m_bk_waiters_mtx;

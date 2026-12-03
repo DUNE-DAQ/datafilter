@@ -146,7 +146,8 @@
  <attr name="roi_peak_threshold" type="u16" val="100"/>
  <attr name="roi_channel_window" type="u16" val="10"/>
  <attr name="enable_roi_filter" type="bool" val="1"/>
- <attr name="prefetch_window" type="u32" val="8"/>
+ <attr name="prefetch_window" type="u32" val="18"/>
+ <attr name="filter_threads" type="u16" val="8"/>
  <rel name="inputs">
   <ref class="NetworkConnection" id="bookkeeping0"/>
   <ref class="NetworkConnection" id="conn_A0_G0_C0_"/>
@@ -346,7 +347,7 @@
 <obj class="FilterResultWriter" id="FilterResultWriter_0">
  <attr name="send_timeout_ms" type="u32" val="1000"/>
  <attr name="recv_timeout_ms" type="u32" val="1000"/>
- <attr name="odir" type="string" val="/lcg/storage18/dune/chen"/>
+ <attr name="odir" type="string" val="/tmp/lcg/storage18/dune/chen"/>
  <attr name="output_h5_filename" type="string" val="datafilter_output_h5_test"/>
  <!-- attr name="min_free_bytes" type="u64" val="2147483648"/ -->
  <attr name="min_free_bytes" type="u64" val="1024"/>
