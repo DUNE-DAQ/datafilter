@@ -214,6 +214,7 @@ void DataFilter::do_conf(const data_t &cfg) {
   m_rx->m_alg.roi_filter.roi_peak_threshold = roi_peak_threshold;
   m_rx->m_alg.roi_filter.roi_channel_window = roi_channel_window;
   m_rx->prefetch_window = mdal->get_prefetch_window();
+  m_rx->filter_threads = mdal->get_filter_threads();
 
   TLOG() << "DF Connections summary: "
          << "TR data inputs=" << m_rx->cx.tr_data_rx.size()

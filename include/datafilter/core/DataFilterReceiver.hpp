@@ -2,10 +2,12 @@
 #define DATAFILTER_DATAFILTERRECEIVER_HPP_
 
 #include "logging/Logging.hpp"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -68,6 +70,10 @@ struct DataFilterReceiver {
   bool pull_mode{true};      // send request_next_tr on start/top-up
   size_t prefetch_window{4}; // how many requests to issue initially
 
+  // TR-level parallelism: tr_cb only enqueues; filter_threads workers filter
+  // concurrently and results go downstream in arrival order (see emit()).
+  std::size_t filter_threads{1};
+
   DataFilterReceiver(Connections c, std::shared_ptr<DataFilterOrganiser> org,
                      dunedaq::datafilter::BookkeepingReceiver &bk_ref,
                      bool attach_tracking_inputs = true)
@@ -88,12 +94,175 @@ private:
   std::mutex m_q;
   std::condition_variable cv_q;
   std::deque<ReceivedTR> tr_q;
-  uint32_t m_total_tr{0};
+  std::atomic<uint32_t> m_total_tr{0};
   uint32_t m_total_ts{0};
   std::atomic<int64_t> m_last_tr_ns{0};
   std::thread m_heartbeat_thread;
   std::mutex m_hb_mtx;
   std::condition_variable m_hb_cv;
+
+  using clock = std::chrono::steady_clock;
+  struct FilterJob {
+    uint64_t seq{0};
+    trigger_record_ptr_t tr;
+    std::string src;
+    uint32_t total_tr{0}; // captured at arrival, not at emit
+  };
+  struct FilterDone {
+    trigger_record_ptr_t tr; // nullptr = dropped by filter
+    std::string src;
+    uint32_t total_tr{0};
+    std::size_t bytes{0};
+    uint64_t trig_num{0};
+    bool has_trig_num{false};
+    clock::time_point start;
+  };
+
+  // Bounded job queue (2 * filter_threads): a full queue blocks tr_cb, keeping
+  // the same backpressure on the IOManager thread as inline filtering.
+  std::mutex m_job_mtx;
+  std::condition_variable m_job_cv;
+  std::deque<FilterJob> m_jobs;
+  uint64_t m_next_seq{0};
+  bool m_workers_stop{false};
+  std::vector<std::jthread> m_workers;
+
+  // Finished TRs waiting for their turn; emitted strictly by seq.
+  std::mutex m_emit_mtx;
+  std::map<uint64_t, FilterDone> m_done;
+  uint64_t m_next_emit{0};
+
+  void filter_worker() {
+    while (true) {
+      FilterJob job;
+      {
+        std::unique_lock<std::mutex> lk(m_job_mtx);
+        m_job_cv.wait(lk, [this] { return !m_jobs.empty() || m_workers_stop; });
+        if (m_jobs.empty())
+          return; // stop requested and queue drained
+        job = std::move(m_jobs.front());
+        m_jobs.pop_front();
+      }
+      m_job_cv.notify_all(); // wake a tr_cb blocked on a full queue
+
+      FilterDone done{nullptr, std::move(job.src), job.total_tr, 0, 0, false,
+                      clock::now()};
+      auto &tr = job.tr;
+      done.bytes = tr ? tr->get_total_size_bytes() : 0;
+
+      // Capture trigger number before rebuild_trigger_record() may
+      // consume the TR (returns nullptr when all fragments are filtered).
+      if (tr && !tr->get_fragments_ref().empty()) {
+        try {
+          done.trig_num = tr->get_fragments_ref().at(0)->get_trigger_number();
+          done.has_trig_num = true;
+        } catch (...) {}
+      }
+
+      const auto rebuild_start = clock::now();
+      try {
+        done.tr = m_alg.rebuild_trigger_record(tr);
+      } catch (const std::exception &e) {
+        // A throw here must not stall the in-order emit sequence.
+        TLOG() << "DataFilterReceiver: rebuild_trigger_record failed: "
+               << e.what() << ", treating TR as dropped";
+      }
+      const double rebuild_secs =
+          std::chrono::duration<double>(clock::now() - rebuild_start).count();
+      if (rebuild_secs > 0 && done.bytes > 0) {
+        const double rebuild_mbps =
+            (static_cast<double>(done.bytes) * 8.0) / rebuild_secs / 1e6;
+        TLOG() << "Rebuild processing rate: " << rebuild_mbps << " Mbps";
+      }
+
+      std::lock_guard<std::mutex> lk(m_emit_mtx);
+      m_done.emplace(job.seq, std::move(done));
+      while (!m_done.empty() && m_done.begin()->first == m_next_emit) {
+        // A throw must neither kill the worker nor stall later seqs.
+        try {
+          emit(m_done.begin()->second);
+        } catch (const std::exception &e) {
+          TLOG() << "DataFilterReceiver: emit failed: " << e.what();
+        } catch (...) {
+          TLOG() << "DataFilterReceiver: emit failed (unknown exception)";
+        }
+        m_done.erase(m_done.begin());
+        ++m_next_emit;
+      }
+    }
+  }
+
+  // Downstream part of TR processing, called under m_emit_mtx in arrival
+  // order, so organiser/TRRewriterSink/BK see the same sequence as before.
+  void emit(FilterDone &d) {
+    const auto &org = organiser;
+    const std::size_t bytes = d.bytes;
+
+    // measure organiser processing time
+    const auto org_start = clock::now();
+
+    if (d.tr) {
+      // Push mode (default): forward immediately to organiser
+      org->accepted_trigger_record2(d.tr, d.total_tr);
+    } else {
+      TLOG() << "DataFilterReceiver: TR dropped by filter"
+             << " (all WIBEth fragments below ADC threshold)";
+      if (d.has_trig_num && bk_receiver)
+        bk_receiver->record_filtered_trigger(d.trig_num);
+      // Notify FRW with total_tr=0 so it does not wait for TR data
+      // that will never arrive.  TRRewriterSink sends write_tr(0) and
+      // returns without sending TR payload.
+      trigger_record_ptr_t null_tr;
+      org->accepted_trigger_record2(null_tr, 0);
+    }
+
+    const auto org_end = clock::now();
+
+    const double org_secs =
+        std::chrono::duration_cast<std::chrono::duration<double>>(org_end -
+                                                                  org_start)
+            .count();
+
+    if (org_secs > 0 && bytes > 0) {
+      const double org_mbps =
+          (static_cast<double>(bytes) * 8.0) / org_secs / 1e6;
+      TLOG() << "Organiser processing rate: " << org_mbps << " Mbps";
+    }
+
+    // one-for-one top-up: always request next TR, even if this one
+    // was dropped, because we consumed one pipeline slot
+    if (pull_mode && org) {
+      try {
+        org->request_next_tr();
+      } catch (const std::exception &e) {
+        TLOG() << "Top-up request_next_tr failed: " << e.what();
+      }
+    }
+
+    // total processing time (filter start -> emitted; excludes queue wait)
+    const double total_secs =
+        std::chrono::duration<double>(clock::now() - d.start).count();
+
+    if (total_secs > 0 && bytes > 0) {
+      const double total_mbps =
+          (static_cast<double>(bytes) * 8.0) / total_secs / 1e6;
+      TLOG() << "Total processing rate (througput rate): " << total_mbps
+             << " Mbps";
+
+      // Update your EWMA here for the real transfer rate
+      std::lock_guard<std::mutex> lk(m_in_mu);
+      update_ewma(total_mbps, m_in_by_src[d.src]);
+      update_ewma(total_mbps, m_in_total);
+      TLOG() << "EWMA processing rate: "
+             << m_in_total.ewma_mbps.load(std::memory_order_relaxed)
+             << " Mbps";
+
+      if (bk_receiver) {
+        bk_receiver->set_transfer_rate_in(
+            m_in_total.ewma_mbps.load(std::memory_order_relaxed));
+      }
+    }
+  }
 
 public:
   // Start: register callbacks on all TR inputs (and tracking inputs if enabled)
@@ -173,6 +342,15 @@ public:
       }
     }
 
+    // Filter workers must exist before any TR callback can enqueue.
+    {
+      std::lock_guard<std::mutex> lk(m_job_mtx);
+      m_workers_stop = false;
+    }
+    for (std::size_t i = 0; i < std::max<std::size_t>(1, filter_threads); ++i)
+      m_workers.emplace_back([this] { filter_worker(); });
+    TLOG() << "DataFilterReceiver: " << m_workers.size() << " filter worker(s)";
+
     // Subscribe to all TR inputs and forward-on-arrival
     if (cx.tr_data_rx.empty()) {
       TLOG() << "DataFilterReceiver.start(): no TR inputs configured";
@@ -182,123 +360,37 @@ public:
       try {
         auto tr_rx = dunedaq::get_iom_receiver<trigger_record_ptr_t>(ruid);
 
-        // Forward every TR immediately to the organiser; total_tr not tracked
-        // here
-        auto tr_cb = [org = organiser, this,
-                      src = ruid](trigger_record_ptr_t &tr) {
+        // Forward every TR to the filter workers; total_tr is captured here,
+        // at arrival, so a later next_tr handshake cannot change it.
+        auto tr_cb = [this, src = ruid](trigger_record_ptr_t &tr) {
           m_last_tr_ns.store(
               std::chrono::steady_clock::now().time_since_epoch().count(),
               std::memory_order_relaxed);
-          using clock = std::chrono::steady_clock;
-          const auto processing_start = clock::now();
-          const std::size_t bytes = tr ? tr->get_total_size_bytes() : 0;
 
           if (queue_only) {
             // Queue mode: enqueue and notify; caller will consume via
             // receive_tr()
             {
               std::lock_guard<std::mutex> lk(m_q);
-              tr_q.push_back(ReceivedTR{std::move(tr), src, m_total_tr});
+              tr_q.push_back(ReceivedTR{std::move(tr), src, m_total_tr.load()});
             }
             cv_q.notify_one();
-          } else {
-
-            // Capture trigger number before rebuild_trigger_record() may
-            // consume the TR (returns nullptr when all fragments are filtered).
-            uint64_t dropped_trig_num = 0;
-            bool has_dropped_trig_num = false;
-            if (tr && !tr->get_fragments_ref().empty()) {
-              try {
-                dropped_trig_num =
-                    tr->get_fragments_ref().at(0)->get_trigger_number();
-                has_dropped_trig_num = true;
-              } catch (...) {}
-            }
-
-            const auto rebuild_start = clock::now();
-            auto tr_rebuilt = m_alg.rebuild_trigger_record(tr);
-
-            const auto rebuild_end = clock::now();
-
-            const double rebuild_secs =
-                std::chrono::duration_cast<std::chrono::duration<double>>(
-                    rebuild_end - rebuild_start)
-                    .count();
-
-            if (rebuild_secs > 0 && bytes > 0) {
-              const double rebuild_mbps =
-                  (static_cast<double>(bytes) * 8.0) / rebuild_secs / 1e6;
-              TLOG() << "Rebuild processing rate: " << rebuild_mbps << " Mbps";
-            }
-
-            // measure organiser processing time
-            const auto org_start = clock::now();
-
-            if (tr_rebuilt) {
-              // Push mode (default): forward immediately to organiser
-              org->accepted_trigger_record2(tr_rebuilt, m_total_tr);
-            } else {
-              TLOG() << "DataFilterReceiver: TR dropped by filter"
-                     << " (all WIBEth fragments below ADC threshold)";
-              if (has_dropped_trig_num && bk_receiver)
-                bk_receiver->record_filtered_trigger(dropped_trig_num);
-              // Notify FRW with total_tr=0 so it does not wait for TR data
-              // that will never arrive.  TRRewriterSink sends write_tr(0) and
-              // returns without sending TR payload.
-              trigger_record_ptr_t null_tr;
-              org->accepted_trigger_record2(null_tr, 0);
-            }
-
-            const auto org_end = clock::now();
-
-            const double org_secs =
-                std::chrono::duration_cast<std::chrono::duration<double>>(
-                    org_end - org_start)
-                    .count();
-
-            if (org_secs > 0 && bytes > 0) {
-              const double org_mbps =
-                  (static_cast<double>(bytes) * 8.0) / org_secs / 1e6;
-              TLOG() << "Organiser processing rate: " << org_mbps << " Mbps";
-            }
-
-            // one-for-one top-up: always request next TR, even if this one
-            // was dropped, because we consumed one pipeline slot
-            if (pull_mode && org) {
-              try {
-                org->request_next_tr();
-              } catch (const std::exception &e) {
-                TLOG() << "Top-up request_next_tr failed: " << e.what();
-              }
-            }
+            return;
           }
 
-          // total processing time
-          const auto processing_end = clock::now();
-          const double total_secs =
-              std::chrono::duration_cast<std::chrono::duration<double>>(
-                  processing_end - processing_start)
-                  .count();
-
-          if (total_secs > 0 && bytes > 0) {
-            const double total_mbps =
-                (static_cast<double>(bytes) * 8.0) / total_secs / 1e6;
-            TLOG() << "Total processing rate (througput rate): " << total_mbps
-                   << " Mbps";
-
-            // Update your EWMA here for the real transfer rate
-            std::lock_guard<std::mutex> lk(m_in_mu);
-            update_ewma(total_mbps, m_in_by_src[src]);
-            update_ewma(total_mbps, m_in_total);
-            TLOG() << "EWMA processing rate: "
-                   << m_in_total.ewma_mbps.load(std::memory_order_relaxed)
-                   << " Mbps";
-
-            if (bk_receiver) {
-              bk_receiver->set_transfer_rate_in(
-                  m_in_total.ewma_mbps.load(std::memory_order_relaxed));
+          {
+            std::unique_lock<std::mutex> lk(m_job_mtx);
+            m_job_cv.wait(lk, [this] {
+              return m_jobs.size() < 2 * m_workers.size() || m_workers_stop;
+            });
+            if (m_workers_stop) {
+              TLOG() << "DataFilterReceiver: TR arrived after stop, dropped";
+              return;
             }
+            m_jobs.push_back(
+                FilterJob{m_next_seq++, std::move(tr), src, m_total_tr.load()});
           }
+          m_job_cv.notify_all();
           // Forward immediately (total_tr=0 in no-pull mode)
           // org->accepted_trigger_record2(tr, /*total_tr*/ 0);
           // org->request_next_tr();
@@ -454,6 +546,15 @@ public:
       }
     }
     registered_tr_inputs.clear();
+
+    // No more TRs can arrive: let the workers drain the queue (BK expects
+    // those TRs), then join.
+    {
+      std::lock_guard<std::mutex> lk(m_job_mtx);
+      m_workers_stop = true;
+    }
+    m_job_cv.notify_all();
+    m_workers.clear(); // jthread joins on destruction
 
     // Detach TS input callbacks
     for (const auto &ruid : registered_ts_inputs) {

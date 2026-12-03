@@ -117,8 +117,9 @@ struct TRRewriterSink : DataFilterTRSink {
     static std::atomic<bool> first_tr_send{true};
     if (first_tr_send.exchange(false))
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    else
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // Steady-state pacing disabled: cost 100 ms/TR; send() blocks if FRW lags.
+    // else
+    //   std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     const auto t1 = clock::now();
     const double s =
