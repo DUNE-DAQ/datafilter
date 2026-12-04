@@ -23,7 +23,11 @@ you need to run trdispatcher, filterorchestrator, datafilter2 and filterresultwr
 
 ```bash
 
-export DATAFILTER_WORK_DIR=/your/installation/path
+source env.sh   # in the dbt work area; dfcontrol.sh then finds it by itself
+                # (DBT_AREA_ROOT, or the work area that holds dfcontrol.sh)
+
+# only needed to use a different work area:
+# export DATAFILTER_WORK_DIR=/your/installation/path
 
 cd test/apps   # in each terminal
 

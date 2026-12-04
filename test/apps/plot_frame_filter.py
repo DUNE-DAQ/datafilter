@@ -24,14 +24,19 @@ removed, so every frame in it would show as "kept" and the plot would be
 empty of anything interesting.
 
 Usage:
-  python3 plot_frame_filter.py <file.hdf5> [--thresh 9130] [--record NAME]
+  python3 plot_frame_filter.py <file.hdf5> [--roi-peak 100] [--roi-window 10]
+                                [--flat [--thresh 9130]] [--record NAME]
                                 [--frag NAME] [--channel SPEC] [--save out.png]
+
+ROI (ROIFilter::ProcessROIFrame, per-channel median + peak deviation) is the
+default decision since 2026-12-01; --flat selects the legacy absolute
+adc_threshold rule (misses ~1k-baseline channels and negative pulses).
 
 --channel accepts a single index (5), a range (0-7), or a comma list mixing
 both (0-3,10,20-22); each selected channel is overlaid as its own line on
-the waveform panel. The frame kept/dropped decision always uses the max over
-all 64 channels (matching frame_max_adc()), regardless of which subset of
-channels is plotted.
+the waveform panel. The frame kept/dropped decision always uses all 64
+channels (ROI: any channel flagged; --flat: max over all channels, matching
+frame_max_adc()), regardless of which subset of channels is plotted.
 """
 
 import argparse
@@ -101,7 +106,7 @@ def unpack_frames(payload):
 
 
 def roi_frame_decision(adcs, roi_peak_threshold, roi_channel_window):
-    """Vectorized mirror of ROIFilter::ProcessROIFrame + flag_if_peak
+    """Vectorized mirror of ROIFilter::ProcessROIFrame + is_peak
     (include/datafilter/core/ROIFilter.hpp), used when enable_roi_filter is
     also set. Per frame, per channel: median via nth_element-equivalent
     (sorted index SAMPLES/2, not an averaged median), flag if the max/min
@@ -171,10 +176,13 @@ def main():
         description='Plot frame-level ADC filtering (time-window view) for one WIBEth fragment')
     ap.add_argument('fname', help='HDF5 file to read (RAW/pre-filter file, not FRW output)')
     ap.add_argument('--thresh', type=int, default=9130,
-                     help='ADC threshold; matches OKS adc_threshold (default: 9130)')
-    ap.add_argument('--roi', action='store_true',
-                     help='Use ROIFilter::ProcessROIFrame (median/peak-deviation) instead of '
-                          'the flat --thresh rule; matches enable_roi_filter && enable_frame_filter')
+                     help='ADC threshold for --flat; matches OKS adc_threshold (default: 9130)')
+    ap.add_argument('--roi', dest='roi', action='store_true',
+                     help='Use ROIFilter::ProcessROIFrame (median/peak-deviation); the default, '
+                          'matches enable_roi_filter && enable_frame_filter')
+    ap.add_argument('--flat', dest='roi', action='store_false',
+                     help='Use the legacy flat --thresh rule (enable_roi_filter=false) instead of ROI')
+    ap.set_defaults(roi=True)
     ap.add_argument('--roi-peak', type=int, default=100,
                      help='roi_peak_threshold; matches OKS attr (default: 100)')
     ap.add_argument('--roi-window', type=int, default=10,

@@ -21,7 +21,8 @@
 # Full names and OKS app names are also accepted.
 #
 # Environment:
-#   DATAFILTER_WORK_DIR      -- override default work dir
+#   DATAFILTER_WORK_DIR      -- override the work dir (default: $DBT_AREA_ROOT from
+#                               env.sh, else the dbt work area holding this script)
 #   DATAFILTER_BUILD_DIR     -- override build dir (default: WORK_DIR/build/datafilter/apps)
 #   DATAFILTER_OUTPUT_DIR    -- HDF5 output dir shown in monitor
 #   DATAFILTER_OKS_DATA_XML  -- override path to dfSession.data.xml
@@ -41,9 +42,24 @@
 # output land here, so different runs can use separate scratch directories.
 INVOKE_DIR="$(pwd)"
 
+# Work area: DATAFILTER_WORK_DIR, else DBT_AREA_ROOT (exported by
+# dbt-workarea-env in env.sh), else the first parent of this script holding
+# dbt-workarea-constants.sh, else the atlas13 default, else the current dir.
 DEFAULT_WORK_DIR="/lcg/storage19/test-area/fddaq-v5-work_dir"
+_find_work_area() {
+    local d; d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    while [ "$d" != "/" ]; do
+        [ -f "$d/dbt-workarea-constants.sh" ] && { echo "$d"; return 0; }
+        d="$(dirname "$d")"
+    done
+    return 1
+}
 if [ -n "${DATAFILTER_WORK_DIR:-}" ]; then
     WORK_DIR="$DATAFILTER_WORK_DIR"
+elif [ -n "${DBT_AREA_ROOT:-}" ] && [ -d "$DBT_AREA_ROOT" ]; then
+    WORK_DIR="$DBT_AREA_ROOT"
+elif WORK_DIR="$(_find_work_area)"; then
+    :
 elif [ -d "$DEFAULT_WORK_DIR" ]; then
     WORK_DIR="$DEFAULT_WORK_DIR"
 else

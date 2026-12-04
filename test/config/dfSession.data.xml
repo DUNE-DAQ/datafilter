@@ -140,7 +140,7 @@
  <attr name="send_timeout_ms" type="u32" val="1000"/>
  <attr name="recv_timeout_ms" type="u32" val="1000"/>
  <attr name="adc_threshold" type="u16" val="9130"/>
- <attr name="enable_df_influx" type="bool" val="1"/>
+ <attr name="enable_df_influx" type="bool" val="0"/>
  <attr name="df_influx_poll_interval_s" type="u32" val="5"/>
  <attr name="enable_frame_filter" type="bool" val="1"/>
  <attr name="roi_peak_threshold" type="u16" val="100"/>
@@ -347,7 +347,7 @@
 <obj class="FilterResultWriter" id="FilterResultWriter_0">
  <attr name="send_timeout_ms" type="u32" val="1000"/>
  <attr name="recv_timeout_ms" type="u32" val="1000"/>
- <attr name="odir" type="string" val="/tmp/lcg/storage18/dune/chen"/>
+ <attr name="odir" type="string" val="/tmp/lcg/storage18/dune/chen1"/>
  <attr name="output_h5_filename" type="string" val="datafilter_output_h5_test"/>
  <!-- attr name="min_free_bytes" type="u64" val="2147483648"/ -->
  <attr name="min_free_bytes" type="u64" val="1024"/>
