@@ -30,7 +30,6 @@
 #include <queue>
 #include <string>
 
-using data_t = nlohmann::json;
 using namespace dunedaq::iomanager;
 
 namespace dunedaq::datafilter {
@@ -57,23 +56,15 @@ protected:
 
 private:
   // Commands FilterOrchestrator can receive
-  void do_conf(const data_t &);
-  void do_start(const data_t &);
-  void do_stop(const data_t &);
+  void do_conf(const CommandData_t &);
+  void do_start(const CommandData_t &);
+  void do_stop(const CommandData_t &);
   void do_work(std::atomic<bool> &);
 
   // Threading
   dunedaq::utilities::WorkerThread m_thread;
 
-  std::shared_ptr<dunedaq::conffwk::Configuration> m_confdb;
-  const confmodel::Application *m_application;
-  std::vector<const confmodel::DaqModule *> m_modules;
-  std::vector<const dunedaq::confmodel::Queue *> m_queues;
-  std::vector<const confmodel::NetworkConnection *> m_networkconnections;
   Connections m_cx;
-
-  std::string m_oksConfig = "oksconflibs:test/config/dfSession.data.xml";
-  std::string m_session_name = "test-session";
 
   // Configuration
   std::shared_ptr<appfwk::ConfigurationManager> m_mcfg;

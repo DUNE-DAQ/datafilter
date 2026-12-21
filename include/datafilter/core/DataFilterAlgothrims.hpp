@@ -252,15 +252,7 @@ private:
   // -- Copy the header metadata of one fragment onto another -----------------
   inline void copy_fragment_header(const daqdataformats::Fragment &src,
                                    daqdataformats::Fragment &dst) const {
-    dst.set_type(src.get_fragment_type());
-    dst.set_trigger_number(src.get_trigger_number());
-    dst.set_trigger_timestamp(src.get_trigger_timestamp());
-    dst.set_window_begin(src.get_window_begin());
-    dst.set_window_end(src.get_window_end());
-    dst.set_run_number(src.get_run_number());
-    dst.set_element_id(src.get_element_id());
-    dst.set_error_bits(src.get_error_bits());
-    dst.set_sequence_number(src.get_sequence_number());
+    dst.set_header_fields(src.get_header());
   }
 
   // Rebuilds the fragment from only the passing frames; returns nullptr if

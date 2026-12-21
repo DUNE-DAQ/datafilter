@@ -164,8 +164,8 @@
   <ref class="NetworkConnection" id="ts_conn_A1_G0_C0_"/>
   <ref class="NetworkConnection" id="tswriter0"/>
  </rel>
- <rel name="used_resources">
-  <ref class="ProcessingResource" id="cpus"/>
+ <rel name="used_host_components">
+  <ref class="HostCores" id="cpus"/>
  </rel>
 </obj>
 
@@ -339,8 +339,8 @@
  <rel name="outputs">
   <ref class="NetworkConnection" id="trdispatcher0"/>
  </rel>
- <rel name="used_resources">
-  <ref class="ProcessingResource" id="cpus"/>
+ <rel name="used_host_components">
+  <ref class="HostCores" id="cpus"/>
  </rel>
 </obj>
 
@@ -363,8 +363,8 @@
   <ref class="NetworkConnection" id="TR_tracking0"/>
   <ref class="NetworkConnection" id="bookkeeping0"/>
  </rel>
- <rel name="used_resources">
-  <ref class="ProcessingResource" id="cpus"/>
+ <rel name="used_host_components">
+  <ref class="HostCores" id="cpus"/>
  </rel>
 </obj>
 
@@ -374,7 +374,7 @@
  <attr name="recv_timeout_ms" type="u32" val="1000"/>
  <attr name="connection_type" type="enum" val="kSendRecv"/>
  <attr name="address" type="string" val="tcp://127.0.0.1:12000"/>
- <rel name="associated_service" class="Service" id="local-connectivity-service-trk0"/>
+ <rel name="associated_service" class="Service" id="local-connectivity-service-fo0"/>
 </obj>
 
 <obj class="NetworkConnection" id="TR_tracking0">
@@ -513,7 +513,7 @@
  <attr name="type" type="enum" val="file"/>
 </obj>
 
-<obj class="ProcessingResource" id="cpus">
+<obj class="HostCores" id="cpus">
  <attr name="cpu_cores" type="u16">
   <data val="0"/>
   <data val="1"/>
@@ -670,8 +670,8 @@
   <ref class="NetworkConnection" id="TR_tracking2"/>
   <ref class="NetworkConnection" id="ts_conn_A0_G0_C0_"/>
  </rel>
- <rel name="used_resources">
-  <ref class="ProcessingResource" id="cpus"/>
+ <rel name="used_host_components">
+  <ref class="HostCores" id="cpus"/>
  </rel>
 </obj>
 
@@ -738,14 +738,14 @@
 
 <obj class="VirtualHost" id="connectionservice">
  <rel name="uses">
-  <ref class="ProcessingResource" id="cpus"/>
+  <ref class="HostCores" id="cpus"/>
  </rel>
  <rel name="runs_on" class="PhysicalHost" id="localhost"/>
 </obj>
 
 <obj class="VirtualHost" id="controller">
  <rel name="uses">
-  <ref class="ProcessingResource" id="cpus"/>
+  <ref class="HostCores" id="cpus"/>
  </rel>
  <rel name="runs_on" class="PhysicalHost" id="localhost"/>
 </obj>

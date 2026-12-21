@@ -31,9 +31,6 @@ find_package(Boost COMPONENTS iostreams unit_test_framework REQUIRED)
 #find_package(pybind11_json ${pybind11_json_REQUIRED_VERSION} REQUIRED)
 include_directories(src/exts/nlohmann_json/include)
 
-# daq_codegen( app.jsonnet DEP_PKGS iomanager TEMPLATES Structs.hpp.j2 Nljs.hpp.j2 )
-# daq_codegen( appinfo.jsonnet DEP_PKGS opmonlib TEMPLATES opmonlib/InfoStructs.hpp.j2 opmonlib/InfoNljs.hpp.j2 )
-
 # See https://dune-daq-sw.readthedocs.io/en/latest/packages/daq-cmake/#daq_protobuf_codegen
 
 daq_protobuf_codegen(opmon/*.proto)
@@ -45,7 +42,7 @@ daq_add_dal_library(datafilter.schema.xml NAMESPACE dunedaq::datafilter::dal DAL
 # daq_add_library (*.cpp LINK_LIBRARIES stdc++fs ers::ers HighFive hdf5libs dfmodules dfmessages::dfmessages daqdataformats::daqdataformats detdataformats::detdataformats \\
                     # fddetdataformats::fddetdataformats detchannelmaps::detchannelmaps  iomanager::iomanager opmonlib::opmonlib logging::logging nlohmann_json::nlohmann_json ${CETLIB} ${CETLIB_EXCEPT})
 
-daq_add_library (*.cpp LINK_LIBRARIES opmonlib::opmonlib stdc++fs ers::ers HighFive hdf5libs dfmodules::dfmodules daqdataformats::daqdataformats detdataformats::detdataformats \\
+daq_add_library (*.cpp LINK_LIBRARIES opmonlib::opmonlib stdc++fs ers::ers HighFive hdf5libs::hdf5libs dfmodules::dfmodules daqdataformats::daqdataformats detdataformats::detdataformats \\
                     fddetdataformats::fddetdataformats detchannelmaps::detchannelmaps iomanager::iomanager logging::logging nlohmann_json::nlohmann_json ${CETLIB} ${CETLIB_EXCEPT})
 ##############################################################################
 
@@ -57,15 +54,6 @@ daq_add_plugin(TRDispatcher duneDAQModule LINK_LIBRARIES  dfmessages::dfmessages
 daq_add_plugin(FilterOrchestrator duneDAQModule LINK_LIBRARIES  datafilter datafilter_dal appfwk::appfwk) # The appfwk library is needed for DAQModule base class
 daq_add_plugin(FilterResultWriter duneDAQModule LINK_LIBRARIES  datafilter datafilter_dal appfwk::appfwk) # The appfwk library is needed for DAQModule base class
 #daq_add_plugin(DummyModule2    duneDAQModule LINK_LIBRARIES  datafilter appfwk::appfwk  )
-
-##############################################################################
-# Applications
-daq_add_application(trdispatcher trdispatcher.cxx             LINK_LIBRARIES  appfwk::appfwk okssystem::okssystem conffwk::conffwk iomanager::iomanager dfmessages::dfmessages rcif::rcif hdf5libs::hdf5libs logging::logging nlohmann_json::nlohmann_json) 
-daq_add_application(filterorchestrator filterorchestrator.cxx LINK_LIBRARIES  appfwk::appfwk okssystem::okssystem conffwk::conffwk iomanager::iomanager hdf5libs::hdf5libs logging::logging nlohmann_json::nlohmann_json) 
-daq_add_application(filterresultwriter filterresultwriter.cxx LINK_LIBRARIES  appfwk::appfwk okssystem::okssystem conffwk::conffwk iomanager::iomanager dfmessages::dfmessages rcif::rcif hdf5libs::hdf5libs logging::logging nlohmann_json::nlohmann_json) 
-daq_add_application(datafilter2 datafilter.cxx LINK_LIBRARIES  appfwk::appfwk okssystem::okssystem conffwk::conffwk iomanager::iomanager dfmessages::dfmessages rcif::rcif hdf5libs::hdf5libs logging::logging nlohmann_json::nlohmann_json)
-#daq_add_application(datafilterbuffered datafilterbuffered.cxx LINK_LIBRARIES  appfwk::appfwk okssystem::okssystem conffwk::conffwk iomanager::iomanager dfmessages::dfmessages rcif::rcif hdf5libs::hdf5libs logging::logging nlohmann_json::nlohmann_json)
-# daq_add_application(test_oks test_oks.cxx LINK_LIBRARIES appfwk::appfwk okssystem::okssystem conffwk::conffwk iomanager::iomanager dfmessages::dfmessages rcif::rcif hdf5libs::hdf5libs logging::logging nlohmann_json::nlohmann_json) 
 
 install(PROGRAMS test/apps/dfcontrol.sh test/apps/df_to_influx.py DESTINATION ${PROJECT_NAME}/bin)
 

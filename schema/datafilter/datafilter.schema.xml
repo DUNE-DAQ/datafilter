@@ -80,7 +80,7 @@
 
 <oks-schema>
 
-<info name="" type="" num-of-items="6" oks-format="schema" oks-version="862f2957270" created-by="gjc" created-on="thinkpad" creation-time="20231110T125843" last-modified-by="chen" last-modified-on="atlas13.lps.umontreal.ca" last-modification-time="20260419T200812"/>
+<info name="" type="" num-of-items="6" oks-format="schema" oks-version="862f2957270" created-by="gjc" created-on="thinkpad" creation-time="20231110T125843" last-modified-by="eflumerf" last-modified-on="ironvirt9.fnal.gov" last-modification-time="20261221T203330"/>
 
 <include>
  <file path="schema/confmodel/dunedaq.schema.xml"/>
@@ -89,15 +89,15 @@
 
  <class name="DataFilter">
   <superclass name="DaqModule"/>
-  <attribute name="send_timeout_ms" type="bool" init-value="1000" is-not-null="yes"/>
-  <attribute name="recv_timeout_ms" type="bool" init-value="1000" is-not-null="yes"/>
+  <attribute name="send_timeout_ms" type="u32" init-value="1000" is-not-null="yes"/>
+  <attribute name="recv_timeout_ms" type="u32" init-value="1000" is-not-null="yes"/>
   <attribute name="datafilter_id" type="u32" init-value="0" is-not-null="yes"/>
   <attribute name="adc_threshold" description="ADC threshold for WIBEth fragment filtering. Fragment kept if any channel/sample ADC &gt;= this value. Set 0 for pass-through (keep all). WIBEth ADC is 14-bit (max 16383); set &gt;= 16384 to reject all WIBEth fragments." type="u16" init-value="0" is-not-null="yes"/>
-  <attribute name="enable_df_influx" description="If true, dfcontrol.sh launches df_to_influx.py alongside this app to forward its accept/reject ADC histograms to InfluxDB. Connection details (URL/org/bucket/token) are df_to_influx.py's own concern, not DataFilter's." type="bool" init-value="false" is-not-null="yes"/>
-  <attribute name="df_influx_poll_interval_s" description="Seconds between DataFilter's own histogram-file writes / df_to_influx.py's polls." type="u32" init-value="5" is-not-null="yes"/>
+  <attribute name="enable_df_influx" description="If true, dfcontrol.sh launches df_to_influx.py alongside this app to forward its accept/reject ADC histograms to InfluxDB. Connection details (URL/org/bucket/token) are df_to_influx.py&apos;s own concern, not DataFilter&apos;s." type="bool" init-value="false" is-not-null="yes"/>
+  <attribute name="df_influx_poll_interval_s" description="Seconds between DataFilter&apos;s own histogram-file writes / df_to_influx.py&apos;s polls." type="u32" init-value="5" is-not-null="yes"/>
   <attribute name="enable_frame_filter" description="Filtering granularity. false (default): keep or drop whole WIBEth fragments, and the ADC histogram gets one entry per fragment. true: rebuild each fragment from only the frames whose max ADC &gt;= adc_threshold, and the histogram gets one entry per frame (much richer statistics, and output fragments shrink)." type="bool" init-value="false" is-not-null="yes"/>
-  <attribute name="roi_peak_threshold" description="ADC deviation from a channel's own median (computed per WIBEth fragment) that flags it as containing a signal peak, when enable_roi_filter is true. Ported from duneana 2DROIAna's ROIPeak fcl parameter (default 100 there)." type="u16" init-value="100" is-not-null="yes"/>
-  <attribute name="roi_channel_window" description="Channel neighborhood half-width to flag as ROI once a channel is flagged (clamped to the fragment's own 64 channels). Ported from duneana 2DROIAna's ROICH fcl parameter (default 10 there)." type="u16" init-value="10" is-not-null="yes"/>
+  <attribute name="roi_peak_threshold" description="ADC deviation from a channel&apos;s own median (computed per WIBEth fragment) that flags it as containing a signal peak, when enable_roi_filter is true. Ported from duneana 2DROIAna&apos;s ROIPeak fcl parameter (default 100 there)." type="u16" init-value="100" is-not-null="yes"/>
+  <attribute name="roi_channel_window" description="Channel neighborhood half-width to flag as ROI once a channel is flagged (clamped to the fragment&apos;s own 64 channels). Ported from duneana 2DROIAna&apos;s ROICH fcl parameter (default 10 there)." type="u16" init-value="10" is-not-null="yes"/>
   <attribute name="enable_roi_filter" description="If true, ROIFilter replaces the flat adc_threshold check as the keep/drop criterion. enable_frame_filter then also selects ROI granularity: per-frame (ProcessROIFrame) if true, per-fragment (ProcessROIWide) if false. Default true (2026-12-01): ROI handles different channel baselines and negative pulses; false selects the legacy flat adc_threshold check." type="bool" init-value="true" is-not-null="yes"/>
   <attribute name="prefetch_window" description="How many next_tr/next_ts requests DataFilterReceiver pre-issues to FilterOrchestrator, refilled one-for-one as each TR/TS is ingested. Bounds how far TRDispatcher can run ahead of DataFilter." type="u32" init-value="4" is-not-null="yes"/>
   <attribute name="filter_threads" description="Number of DataFilter worker threads filtering queued TRs concurrently (TR-level parallelism). Results are forwarded downstream in arrival order. 1 = one TR at a time." type="u16" init-value="1" is-not-null="yes"/>
@@ -128,7 +128,7 @@
   <superclass name="DaqModule"/>
   <attribute name="filter_orchestrator_id" type="u32" init-value="0" is-not-null="yes"/>
   <attribute name="send_timeout_ms" type="u32" init-value="1000" is-not-null="yes"/>
-  <attribute name="recv_timeout_ms" type="bool" init-value="1000" is-not-null="yes"/>
+  <attribute name="recv_timeout_ms" type="u32" init-value="1000" is-not-null="yes"/>
  </class>
 
  <class name="FilterResultWriter">

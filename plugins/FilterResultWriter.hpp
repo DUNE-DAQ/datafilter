@@ -107,9 +107,9 @@ protected:
 
 private:
   // Commands FilterResultWriter can receive
-  void do_conf(const data_t &);
-  void do_start(const data_t &);
-  void do_stop(const data_t &);
+  void do_conf(const CommandData_t &);
+  void do_start(const CommandData_t &);
+  void do_stop(const CommandData_t &);
   void receive_attrs(std::atomic<bool> &running);
 
   // Runs on its own thread, not inline in do_start(): execute_command() is
@@ -121,9 +121,6 @@ private:
   dunedaq::utilities::WorkerThread m_bk_thread;
   dunedaq::utilities::WorkerThread m_dispatch_thread;
 
-  std::shared_ptr<dunedaq::conffwk::Configuration> m_confdb;
-  std::vector<const dunedaq::confmodel::Queue *> m_queues;
-  std::vector<const confmodel::NetworkConnection *> m_networkconnections;
   Connections m_cx;
 
   // m_total_amount/m_amount_since_last_get_info_call: reported to OpMon
@@ -132,8 +129,6 @@ private:
   // Configuration
   std::shared_ptr<appfwk::ConfigurationManager> m_mcfg;
 
-  std::string m_oksConfig = "oksconflibs:test/config/dfSession.data.xml";
-  std::string m_session_name = "test-session";
   std::atomic<size_t> m_run_number{0};
   std::atomic<size_t> m_num_messages{0};
   std::string m_info_file_base = "FilterResultWriter";

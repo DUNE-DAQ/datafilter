@@ -18,99 +18,36 @@ chmod 755 setup-datafilter.sh
 ```
 The script will build the project. Once it is done.
 
-Open a terminals and run the apps from `test/apps/`,
-you need to run trdispatcher, filterorchestrator, datafilter2 and filterresultwriter:
+Source the dbt environment and start the example through drunc:
 
 ```bash
-
-source env.sh   # in the dbt work area; dfcontrol.sh then finds it by itself
-                # (DBT_AREA_ROOT, or the work area that holds dfcontrol.sh)
-
-# only needed to use a different work area:
-# export DATAFILTER_WORK_DIR=/your/installation/path
-
-cd test/apps   # in each terminal
-
-# to build DF 
-
-dbt-build or ./dfcontrol.sh build # from test/apps
-
-# to start all the four apps
-
-dfcontrol.sh start
-
-# to stop all the four apps
-
-dfcontrol.sh stop
-
-# you can also start an individual app, for example trdispatcher (trd)
-
-dfcontrol.sh start trd # this is the short name. You can use the long name, trdispatcher if you want. 
-
-# if you want the apps to be supervise
-
-dfcontrol.sh supervise
-
-# to stop the active watchdog (supervisord or in-house, whichever is running)
-
-dfcontrol.sh supervise stop
-
-# you can monitor the logs and the outputs, tmux is required.
-
-dfcontrol.sh monitor
-
-# show run status
-
-dfcontrol.sh status
-
-# besides RUNNING/DEAD/STOPPED per app, status shows the DataFilter settings
-# read from the OKS file (dfSession.data.xml, or $DATAFILTER_OKS_DATA_XML):
-#
-#   DataFilter settings (OKS test/config/dfSession.data.xml)
-#     filter         : ROI (roi_peak_threshold=100, roi_channel_window=10)
-#     filter level   : frame level
-#     filter_threads : 8
-#     input dir      : /lcg/storage19/test-area/dune/trigger_records/sourcehdf5  (json: hdf5_files_list.json)
-#     output dir     : /tmp/lcg/storage18/dune/chen
-#     running DF matches these settings
-#
-# - filter: ROI, or "ADC threshold (adc_threshold=...)" if enable_roi_filter=0;
-#   filter level: frame or fragment level (enable_frame_filter).
-# - settings missing from the OKS file show the schema default, "(default)".
-# - input: with is_from_storage=1 the input dir (TRD storage_pathname) is shown;
-#   otherwise "input : generated (is_from_storage=0, generate_trigger_record=1,
-#   generate_time_slice=1)" and no input dir is needed or checked.
-# - input dir (TRD storage_pathname) and output dir (FRW odir) are checked on
-#   the TRD / FRW host (ssh if remote):
-#     "-- WARNING: directory does not exist on <host>"
-# - start (and supervisord start / supervise restarts) refuses to run trd/frw
-#   when their input (is_from_storage=1 only) / output directory is missing,
-#   and prints the fix, e.g.:
-#     ERROR: output directory does not exist on 127.0.0.1: /tmp/no_such_dir
-#       Create it, or set FilterResultWriter_0 odir in .../dfSession.data.xml, e.g.:
-#         mkdir -p /tmp/datafilter/output
-#         <attr name="odir" type="string" val="/tmp/datafilter/output"/>
-#     Not started.
-#   (input: mkdir -p /tmp/datafilter/input, copy a raw .hdf5 there -- files are
-#    picked once older than 1 h -- and set TRDispatcher_0 storage_pathname.)
-#   To start anyway (e.g. the dir is created later): dfcontrol.sh -f start
-#   (-f/--force may appear anywhere on the command line).
-# - if DF is running, its settings at conf (logs/df.log) are compared with the
-#   OKS file; OKS is only read at conf, so after an edit status prints
-#     "running DF uses: ROI, frame level, filter_threads=8 -- restart to apply OKS"
-
-# to get help
-
-./dfcontrol.sh 
-
+source env.sh
+sourcecode/datafilter/test/apps/dfcontrol.sh start
 ```
 
-**Logs and bookkeeping output location:** `logs/` and `bookkeeping_*.json` are written to
-the directory `dfcontrol.sh` is invoked from, not a fixed path under the source tree. In
-the example above (`cd test/apps` first), that means output lands in `test/apps/`; run
-from a different directory to keep separate test runs' output apart.
+This boots and starts all four applications, then opens the drunc shell.
+Use `status`, `ps`, and `logs` there; finish with `stop-run`, `scrap`, and
+`terminate`. Exiting the shell also terminates its session. The former
+standalone per-app controls and watchdog are not available.
 
-All configuration lives in `test/config/dfSession.data.xml`.
+Stopping immediately with records in flight can time out while bookkeeping
+waits for completion; allow the example's ten records to finish before stopping.
+
+`dfcontrol.sh shell` opens the shell without booting; `dfcontrol.sh run`
+accepts a batch of drunc commands. `dfcontrol.sh help` lists configuration and
+session overrides. The default configuration is
+`config/datafilter/example-config.data.xml`, which generates ten TriggerRecords
+and writes filtered HDF5 files in the invocation directory. The SSH process
+manager requires passwordless SSH to the configured hosts.
+
+Run the integration test from the work area with:
+
+```bash
+pytest -s sourcecode/datafilter/integtest/simple_filter_test.py
+```
+
+The configuration reference below also describes the older
+`test/config/dfSession.data.xml`, whose values differ from the example.
 
 ---
 
@@ -180,7 +117,7 @@ into the new run's files.
 | Attribute | Type | Current value | Description |
 |---|---|---|---|
 | `adc_threshold` | u16 | `9130` | ADC threshold for TR filtering |
-| `enable_df_influx` | bool | `true` | If `true`, `dfcontrol.sh` launches `df_to_influx.py` alongside DataFilter to forward its accept/reject ADC histograms to InfluxDB |
+| `enable_df_influx` | bool | `true` | Enable DataFilter's accept/reject ADC histogram file |
 | `df_influx_poll_interval_s` | u32 | `5` | Seconds between DataFilter's histogram-file writes / `df_to_influx.py`'s polls |
 | `enable_frame_filter` | bool | `false` | Filtering granularity — `false` = whole fragments, `true` = rebuild fragments from surviving frames (see below) |
 | `prefetch_window` | u32 | `8` | How many `next_tr`/`next_ts` requests DataFilterReceiver pre-issues to FilterOrchestrator, refilled one-for-one as each TR/TS is ingested. Bounds how far TRDispatcher can run ahead of DataFilter |
@@ -227,15 +164,18 @@ silently dropped by the reflection-based conversion to `OpMonEntry`. This is opt
 off by default (`enable_df_influx=false`), since computing it disables the early-exit
 optimization in the ADC threshold check. To enable:
 
-1. Set `enable_df_influx=true` on `DataFilter_0` in `dfSession.data.xml`.
+1. Set `enable_df_influx=true` on `DataFilter_0` in the session configuration.
 2. Export the InfluxDB 2.x/3.x connection details as environment variables before
    running `dfcontrol.sh` — these are `df_to_influx.py`'s own concern, not stored in
    OKS config: `INFLUXDB_URL`, `INFLUXDB_TOKEN`, `INFLUXDB_ORG`, `INFLUXDB_BUCKET`.
    `test/apps/setup_influx.sh` does this for you: copy
    `setup_influx.local.sh.example` to `setup_influx.local.sh` (gitignored) with your
    real values, then `source setup_influx.sh` each session.
-3. `dfcontrol.sh start` (or `restart`) will then also launch `df_to_influx.py`
-   automatically; `dfcontrol.sh status` shows it alongside the four apps.
+3. Start `dfcontrol.sh`. It launches the bridge when enabled and stops it when
+   the drunc shell exits. The bridge reads `datafilter_adc_histogram.json` from
+   the invocation directory, which must be shared with the DataFilter host.
+   Set `DATAFILTER_INFLUX_APP_ID` if the DataFilter module is not named
+   `DataFilter_0`.
 
 If any `INFLUXDB_*` variable is missing while `enable_df_influx=true`,
 `df_to_influx.py` logs a clear error and exits rather than silently doing nothing.
@@ -287,49 +227,10 @@ All 15 `NetworkConnection` objects in `dfSession.data.xml`, with their ports, ty
 
 ---
 
-## Multi-host IP Configuration
+## Multi-host configuration
 
-### Address format
-
-Each `NetworkConnection` has an `address` attribute of the form:
-
-```
-tcp://<IP>:<PORT>
-```
-
-The default IP `127.0.0.1` works when all four apps run on the same host.
-To split apps across servers, update the `address` on the relevant connections.
-
-### Binding rules
-
-| Connection type | Who binds | IP to use |
-|---|---|---|
-| `kSendRecv` | The **receiver** module binds | Use the receiver's host IP |
-| `kPubSub` | The **publisher** module binds | Use the publisher's host IP |
-
-### Example: 2-host deployment
-
-**server1** (`10.0.0.14`): runs `trdispatcher`
-**server2** (`10.0.0.13`): runs `filterorchestrator`, `datafilter2`, `filterresultwriter`
-
-Update the `address` attribute of each `NetworkConnection` object in `dfSession.data.xml`:
-
-| Connection ID | Port | Binder | New address |
-|---|---|---|---|
-| `conn_A0_G0_C0_` | 15500 | TRD (publisher) | `tcp://10.0.0.14:15500` |
-| `ts_conn_A0_G0_C0_` | 15510 | TRD (publisher) | `tcp://10.0.0.14:15510` |
-| `trdispatcher0` | 23000 | TRD (receiver) | `tcp://10.0.0.14:23000` |
-| `TR_tracking1` | 13001 | TRD (receiver) | `tcp://10.0.0.14:13001` |
-| `bookkeeping2` | 33002 | TRD (receiver) | `tcp://10.0.0.14:33002` |
-| `conn_A1_G0_C0_` | 15501 | DF (publisher) | `tcp://10.0.0.13:15501` |
-| `ts_conn_A1_G0_C0_` | 15511 | DF (publisher) | `tcp://10.0.0.13:15511` |
-| `TR_tracking2` | 13002 | DF (receiver) | `tcp://10.0.0.13:13002` |
-| `trdispatcher1` | 23001 | FO (receiver) | `tcp://10.0.0.13:23001` |
-| `FO_ctrl0` | 12000 | FO (receiver) | `tcp://10.0.0.13:12000` |
-| `TR_tracking0` | 13000 | FRW (receiver) | `tcp://10.0.0.13:13000` |
-| `trwriter0` | 24000 | FRW (receiver) | `tcp://10.0.0.13:24000` |
-| `tswriter0` | 24001 | FRW (receiver) | `tcp://10.0.0.13:24001` |
-| `bookkeeping0` | 33000 | DF (receiver) | `tcp://10.0.0.13:33000` |
-| `bookkeeping1` | 33001 | FRW (receiver) | `tcp://10.0.0.13:33001` |
-
-**Firewall:** both servers must be able to reach each other on all 15 ports listed above.
+The example runs all applications locally. For multiple hosts, configure each
+`DaqApplication`'s `runs_on` host and a connectivity service reachable by all
+applications; ensure the hosts can reach the dynamically assigned data ports.
+The obsolete `NetworkConnection.address` attributes in the older standalone
+configuration are not used by the current framework.
