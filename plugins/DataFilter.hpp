@@ -59,18 +59,15 @@ protected:
   void generate_opmon_data() override;
 
 private:
-  using data_t = nlohmann::json;
-  void do_conf(const data_t &);
-  void do_start(const data_t &);
-  void do_stop(const data_t &);
+  void do_conf(const CommandData_t &);
+  void do_start(const CommandData_t &);
+  void do_stop(const CommandData_t &);
   void do_work(std::atomic<bool> &running_flag);
 
   // Writes datafilter_adc_histogram.json for df_to_influx.py -- bypasses
   // opmon entirely (OpMonValue can't carry arrays); runs on its own timer
   // (m_hist_thread), not opmon's.
   void generate_influx_data();
-
-  void print_attrs();
 
   dunedaq::datafilter::RunInfo m_run_info{};
   std::string m_datafilter_id;
@@ -83,10 +80,6 @@ private:
   std::unique_ptr<DataFilterReceiver> m_rx;
   std::shared_ptr<dunedaq::datafilter::BookkeepingReceiver> m_bk;
 
-  std::vector<const dunedaq::confmodel::Queue *> m_queues;
-  std::vector<const confmodel::NetworkConnection *> m_networkconnections;
-  std::shared_ptr<dunedaq::conffwk::Configuration> m_confdb;
-
   std::vector<std::string> m_tr_connections_o;
   std::string m_bk_connection_o;
 
@@ -94,14 +87,9 @@ private:
   // m_total_amount and m_amount_since_last_get_info_call are reported to
   // OpMon each time get_info() is called.
 
-  std::string m_oksConfig = "oksconflibs:test/config/dfSession.data.xml";
   std::shared_ptr<appfwk::ConfigurationManager> m_mcfg;
 
-  std::string address;
-  std::string data_type;
-  std::string conn_type_str;
-
-  std::string m_session_name = "test-session";
+  std::string m_session_name;
 
   std::atomic<int64_t> m_total_amount{0};
   std::atomic<int> m_amount_since_last_call{0};

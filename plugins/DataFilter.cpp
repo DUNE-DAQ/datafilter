@@ -28,63 +28,7 @@ void DataFilter::init(std::shared_ptr<appfwk::ConfigurationManager> mcfg) {
   TLOG() << "Module name: " << get_name();
 
   m_mcfg = mcfg;
-
-  try {
-    m_confdb = std::make_shared<dunedaq::conffwk::Configuration>(m_oksConfig);
-  } catch (conffwk::Generic &exc) {
-    // Throw instead of logging and continuing with a null m_confdb.
-    throw appfwk::CommandFailed(ERS_HERE, get_name(), "init",
-                                std::string("Failed to load OKS database: ") +
-                                    exc.what());
-  }
-
-  m_confdb->get<dunedaq::confmodel::Queue>(m_queues);
-  m_confdb->get<dunedaq::confmodel::NetworkConnection>(m_networkconnections);
-
-  print_attrs();
-}
-
-void DataFilter::print_attrs() {
-
-  TLOG() << "=== Debugging Network Connections ===";
-  for (const auto &conn : m_networkconnections) {
-
-    std::string conn_id = conn->UID();
-    TLOG() << "Connection: " << conn_id;
-
-    conffwk::ConfigObject config_obj;
-    try {
-      m_confdb->get("NetworkConnection", conn_id, config_obj);
-
-      // Check what attributes are available
-      TLOG() << "  Available attributes:";
-
-      try {
-        config_obj.get("address", address);
-        TLOG() << "    address: '" << address << "'";
-      } catch (...) {
-        TLOG() << "    address: NOT FOUND";
-      }
-
-      try {
-        config_obj.get("data_type", data_type);
-        TLOG() << "Data type: " << data_type;
-      } catch (...) {
-        TLOG() << "Using default data type";
-        data_type = "init_t";
-      }
-
-      try {
-        config_obj.get("connection_type", conn_type_str);
-        TLOG() << "Connection type: " << conn_type_str;
-      } catch (...) {
-        TLOG() << "Using default connection type";
-        conn_type_str = "kSendRecv";
-      }
-    } catch (const std::exception &e) {
-      TLOG() << "  ERROR getting config object: " << e.what();
-    }
-  }
+  m_session_name = mcfg->get_session()->UID();
 }
 
 void DataFilter::generate_opmon_data() {
@@ -127,20 +71,8 @@ void DataFilter::generate_influx_data() {
   }
 }
 
-void DataFilter::do_conf(const data_t &cfg) {
+void DataFilter::do_conf(const CommandData_t &) {
   TLOG() << get_name() << " do_conf()";
-
-  // Stack-local, same as TRDispatcher/FilterOrchestrator/FilterResultWriter:
-  // only here to satisfy configure()'s mandatory OpMonManager& parameter.
-  dunedaq::opmonlib::TestOpMonManager opmgr;
-  try {
-    TLOG() << "Configure IOManager...";
-    get_iomanager()->configure(m_session_name, m_queues, m_networkconnections,
-                               nullptr, opmgr);
-  } catch (const std::exception &e) {
-    TLOG() << "Failed to configure IOManager. " << e.what();
-    throw;
-  }
 
   // get DataFilter attributes.
   auto mdal = m_mcfg->get_dal<dunedaq::datafilter::dal::DataFilter>(get_name());
@@ -289,7 +221,7 @@ void DataFilter::do_conf(const data_t &cfg) {
   m_bk->start();
 }
 
-void DataFilter::do_start(const data_t & /*cfg*/) {
+void DataFilter::do_start(const CommandData_t & /*cfg*/) {
   // Register callbacks on all TR inputs; forward-on-arrival
   // pull mode
   m_rx->queue_only = false;
@@ -311,7 +243,7 @@ void DataFilter::do_start(const data_t & /*cfg*/) {
   }
 }
 
-void DataFilter::do_stop(const data_t & /*cfg*/) {
+void DataFilter::do_stop(const CommandData_t & /*cfg*/) {
 
   TLOG() << get_name() << " do_stop()";
 

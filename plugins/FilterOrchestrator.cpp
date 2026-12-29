@@ -25,21 +25,6 @@ void FilterOrchestrator::init(
     std::shared_ptr<appfwk::ConfigurationManager> mcfg) {
   TLOG() << "Module name: " << get_name();
 
-  // m_mcfg = mcfg;
-
-  try {
-    m_confdb = std::make_shared<dunedaq::conffwk::Configuration>(m_oksConfig);
-  } catch (conffwk::Generic &exc) {
-    // Logging and continuing would leave m_confdb null for the get<>() calls
-    // just below, turning a config error into a segfault.
-    throw appfwk::CommandFailed(ERS_HERE, get_name(), "init",
-                                std::string("Failed to load OKS database: ") +
-                                    exc.what());
-  }
-
-  m_confdb->get<dunedaq::confmodel::Queue>(m_queues);
-  m_confdb->get<dunedaq::confmodel::NetworkConnection>(m_networkconnections);
-
   // get FilterOrchestractor attributes.
   auto mdal =
       mcfg->get_dal<dunedaq::datafilter::dal::FilterOrchestrator>(get_name());
@@ -55,22 +40,11 @@ void FilterOrchestrator::init(
          << " tr_tracking_rx size=" << m_cx.tr_tracking_rx.size();
 }
 
-void FilterOrchestrator::do_conf(const data_t &) {
-
-  dunedaq::opmonlib::TestOpMonManager opmgr;
-  try {
-    TLOG() << "Configure IOManager...";
-    get_iomanager()->configure(m_session_name, m_queues, m_networkconnections,
-                               nullptr, opmgr);
-  } catch (const std::exception &e) {
-    TLOG() << "Failed to configure IOManager. " << e.what();
-    throw;
-  }
-
+void FilterOrchestrator::do_conf(const CommandData_t &) {
   TLOG() << get_name() << ": exist do_conf()";
 }
 
-void FilterOrchestrator::do_start(const data_t &) {
+void FilterOrchestrator::do_start(const CommandData_t &) {
   TLOG() << get_name() << ": do_start()";
 
   // Register always-on callback on request RX so DF's "next_tr"/"next_ts"
@@ -94,7 +68,7 @@ void FilterOrchestrator::do_start(const data_t &) {
   TLOG() << get_name() << ": worker thread started";
 }
 
-void FilterOrchestrator::do_stop(const data_t &) {
+void FilterOrchestrator::do_stop(const CommandData_t &) {
   TLOG() << get_name() << ": do_stop()";
   // Order matters: stop_working_thread() clears the worker flag and blocks in
   // join(), so the wait must already have been released before it is called.

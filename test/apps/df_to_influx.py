@@ -38,18 +38,24 @@ import xml.etree.ElementTree as ET
 
 
 def read_oks_attrs(oks_file, obj_class, obj_id):
-    """Parse a subset of OKS-XML: find <obj class=obj_class id=obj_id> at the
-    top level of oks_file and return {attr_name: val} for its direct <attr
-    name=... val=.../> children. Does not follow <include>s or inheritance --
-    the object must be defined directly in this file (true for DataFilter_0
-    in dfSession.data.xml). Returns None if the object isn't found."""
+    """Read the DataFilter attributes, including objects in OKS includes."""
     root = ET.parse(oks_file).getroot()
     for obj in root.findall("obj"):
         if obj.get("class") == obj_class and obj.get("id") == obj_id:
             return {attr.get("name"): attr.get("val")
                     for attr in obj.findall("attr")
                     if attr.get("val") is not None}
-    return None
+
+    import conffwk
+
+    db = conffwk.Configuration(f"oksconflibs:{oks_file}")
+    obj = db.get_dal(obj_class, obj_id)
+    if obj is None:
+        return None
+    return {
+        "enable_df_influx": obj.enable_df_influx,
+        "df_influx_poll_interval_s": obj.df_influx_poll_interval_s,
+    }
 
 
 def oks_bool(val):
@@ -131,6 +137,8 @@ def main():
     ap.add_argument("--check-enabled", action="store_true",
                     help="Print 1/0 for enable_df_influx from --oks-config and exit "
                          "immediately, without connecting to InfluxDB or polling")
+    ap.add_argument("--check-ready", action="store_true",
+                    help="Validate the enabled bridge configuration and dependencies, then exit")
     args = ap.parse_args()
 
     oks_attrs = {}
@@ -158,6 +166,8 @@ def main():
             sys.exit(0)
         poll_interval = float(oks_attrs.get("df_influx_poll_interval_s",
                                             args.poll_interval))
+    if poll_interval <= 0:
+        ap.error("poll interval must be greater than zero")
 
     url = os.environ.get("INFLUXDB_URL")
     token = os.environ.get("INFLUXDB_TOKEN")
@@ -173,6 +183,9 @@ def main():
 
     from influxdb_client import InfluxDBClient
     from influxdb_client.client.write_api import SYNCHRONOUS
+
+    if args.check_ready:
+        return
 
     client = InfluxDBClient(url=url, token=token, org=org)
     write_api = client.write_api(write_options=SYNCHRONOUS)

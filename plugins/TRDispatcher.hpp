@@ -116,9 +116,9 @@ private:
   // TRDispatcher get assigned values from a configuration passed as
   // an argument and originating from the CCM system.
 
-  void do_conf(const data_t &);
-  void do_start(const data_t &);
-  void do_stop(const data_t &);
+  void do_conf(const CommandData_t &);
+  void do_start(const CommandData_t &);
+  void do_stop(const CommandData_t &);
   void do_work(std::atomic<bool> &running_flag);
 
   // In-flight file tracking: prevents re-dispatching the same HDF5 file
@@ -136,12 +136,6 @@ private:
 
   // Threading
   dunedaq::utilities::WorkerThread m_thread;
-
-  std::shared_ptr<dunedaq::conffwk::Configuration> m_confdb;
-  const confmodel::Application *m_application;
-  std::vector<const confmodel::DaqModule *> m_modules;
-  std::vector<const dunedaq::confmodel::Queue *> m_queues;
-  std::vector<const confmodel::NetworkConnection *> m_networkconnections;
 
   // unused to be removed
   std::string address;
@@ -236,9 +230,6 @@ private:
   std::string m_output_h5_filename;
   std::string m_storage_pathname;
 
-  // oks
-  std::string m_oksConfig = "oksconflibs:test/config/dfSession.data.xml";
-
   // Configuration
   std::shared_ptr<appfwk::ConfigurationManager> m_mcfg;
 
@@ -246,7 +237,6 @@ private:
   std::shared_ptr<dunedaq::iomanager::SenderConcept<trigger_record_ptr_t>>
       sender;
 
-  std::string m_session_name = "test-session";
   // m_total_amount / m_amount_since_last_get_info_call: a discrete value
   // reported to OpMon each time get_info() is called.
 

@@ -49,18 +49,6 @@ void FilterResultWriter::FilterResultWriter::init(
   TLOG() << "Module name: " << get_name();
   m_mcfg = mcfg;
 
-  try {
-    m_confdb = std::make_shared<dunedaq::conffwk::Configuration>(m_oksConfig);
-  } catch (conffwk::Generic &exc) {
-    // Throw instead of logging and continuing with a null m_confdb.
-    throw appfwk::CommandFailed(ERS_HERE, get_name(), "init",
-                                std::string("Failed to load OKS database: ") +
-                                    exc.what());
-  }
-
-  m_confdb->get<dunedaq::confmodel::Queue>(m_queues);
-  m_confdb->get<dunedaq::confmodel::NetworkConnection>(m_networkconnections);
-
   // get attributes (it is moving from TRD->DF->FRW).
   auto mdal =
       mcfg->get_dal<dunedaq::datafilter::dal::FilterResultWriter>(get_name());
@@ -88,17 +76,8 @@ void FilterResultWriter::FilterResultWriter::init(
          << m_output_h5_filename << " min_free_bytes=" << m_min_free_bytes;
 }
 
-void FilterResultWriter::do_conf(const data_t &) {
+void FilterResultWriter::do_conf(const CommandData_t &) {
   TLOG() << get_name() << " do_conf()";
-  dunedaq::opmonlib::TestOpMonManager opmgr;
-  try {
-    TLOG() << "Configure IOManager...";
-    get_iomanager()->configure(m_session_name, m_queues, m_networkconnections,
-                               nullptr, opmgr);
-  } catch (const std::exception &e) {
-    TLOG() << "Failed to configure IOManager. " << e.what();
-    throw;
-  }
 
   // --kPubSub data channels--
   // Register callbacks immediately so ZMQ SUB sockets subscribe before any
@@ -158,7 +137,7 @@ void FilterResultWriter::do_conf(const data_t &) {
   TLOG() << get_name() << ": exist do_conf()";
 }
 
-void FilterResultWriter::do_start(const data_t &) {
+void FilterResultWriter::do_start(const CommandData_t &) {
   // Remove any zero-byte .filtered.writing files left by a previous crashed
   // run.
   std::error_code ec;
@@ -310,7 +289,7 @@ void FilterResultWriter::dispatch_loop(std::atomic<bool> &running) {
     if (w.th.joinable())
       w.th.join();
 }
-void FilterResultWriter::do_stop(const data_t &) {
+void FilterResultWriter::do_stop(const CommandData_t &) {
   m_running.store(false);
   m_dispatch_cv.notify_all();
 
@@ -424,7 +403,7 @@ dunedaq::hdf5libs::HDF5FileLayoutParameters create_file_layout_params() {
   layout_params.path_params_list = param_list;
   layout_params.record_name_prefix = "TriggerRecord";
   layout_params.digits_for_record_number = 6;
-  layout_params.digits_for_sequence_number = 0;
+  layout_params.digits_for_sequence_number = 4;
   layout_params.record_header_dataset_name = "TriggerRecordHeader";
 
   return layout_params;

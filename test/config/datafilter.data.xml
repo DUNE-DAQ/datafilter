@@ -139,6 +139,34 @@
  </rel>
 </obj>
 
+<obj class="DaqApplication" id="DataFilter_0">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules"><ref class="DataFilter" id="DataFilter_0"/></rel>
+</obj>
+
+<obj class="DaqApplication" id="FilterOrchestrator_0">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules"><ref class="FilterOrchestrator" id="FilterOrchestrator_0"/></rel>
+</obj>
+
+<obj class="DaqApplication" id="FilterResultWriter_0">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules"><ref class="FilterResultWriter" id="FilterResultWriter_0"/></rel>
+</obj>
+
+<obj class="DaqApplication" id="TRDispatcher_0">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules"><ref class="TRDispatcher" id="TRDispatcher_0"/></rel>
+</obj>
+
 <obj class="DaqApplication" id="MissingMethodApp">
  <attr name="application_name" type="string" val="daq_application"/>
  <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
@@ -220,8 +248,8 @@
  <rel name="outputs">
   <ref class="NetworkConnection" id="conn_A0_G0_C0_"/>
  </rel>
- <rel name="used_resources">
-  <ref class="ProcessingResource" id="cpus"/>
+ <rel name="used_host_components">
+  <ref class="HostCores" id="cpus"/>
  </rel>
 </obj>
 
@@ -250,11 +278,11 @@
 
 <obj class="PhysicalHost" id="localhost">
  <rel name="contains">
-  <ref class="ProcessingResource" id="localhost_cpus"/>
+  <ref class="HostCores" id="localhost_cpus"/>
  </rel>
 </obj>
 
-<obj class="ProcessingResource" id="localhost_cpus">
+<obj class="HostCores" id="localhost_cpus">
  <attr name="cpu_cores" type="u16">
   <data val="0"/>
   <data val="1"/>
@@ -265,7 +293,7 @@
 
 <obj class="VirtualHost" id="vlocalhost">
  <rel name="uses">
-  <ref class="ProcessingResource" id="localhost_cpus"/>
+  <ref class="HostCores" id="localhost_cpus"/>
  </rel>
  <rel name="runs_on" class="PhysicalHost" id="localhost"/>
 </obj>

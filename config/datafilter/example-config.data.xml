@@ -1,0 +1,412 @@
+<?xml version="1.0" encoding="ASCII"?>
+
+<!-- oks-data version 2.2 -->
+
+
+<!DOCTYPE oks-data [
+  <!ELEMENT oks-data (info, (include)?, (comments)?, (obj)+)>
+  <!ELEMENT info EMPTY>
+  <!ATTLIST info
+      name CDATA #IMPLIED
+      type CDATA #IMPLIED
+      num-of-items CDATA #REQUIRED
+      oks-format CDATA #FIXED "data"
+      oks-version CDATA #REQUIRED
+      created-by CDATA #IMPLIED
+      created-on CDATA #IMPLIED
+      creation-time CDATA #IMPLIED
+      last-modified-by CDATA #IMPLIED
+      last-modified-on CDATA #IMPLIED
+      last-modification-time CDATA #IMPLIED
+  >
+  <!ELEMENT include (file)*>
+  <!ELEMENT file EMPTY>
+  <!ATTLIST file
+      path CDATA #REQUIRED
+  >
+  <!ELEMENT comments (comment)*>
+  <!ELEMENT comment EMPTY>
+  <!ATTLIST comment
+      creation-time CDATA #REQUIRED
+      created-by CDATA #REQUIRED
+      created-on CDATA #REQUIRED
+      author CDATA #REQUIRED
+      text CDATA #REQUIRED
+  >
+  <!ELEMENT obj (attr | rel)*>
+  <!ATTLIST obj
+      class CDATA #REQUIRED
+      id CDATA #REQUIRED
+  >
+  <!ELEMENT attr (data)*>
+  <!ATTLIST attr
+      name CDATA #REQUIRED
+      type (bool|s8|u8|s16|u16|s32|u32|s64|u64|float|double|date|time|string|uid|enum|class|-) "-"
+      val CDATA ""
+  >
+  <!ELEMENT data EMPTY>
+  <!ATTLIST data
+      val CDATA #REQUIRED
+  >
+  <!ELEMENT rel (ref)*>
+  <!ATTLIST rel
+      name CDATA #REQUIRED
+      class CDATA ""
+      id CDATA ""
+  >
+  <!ELEMENT ref EMPTY>
+  <!ATTLIST ref
+      class CDATA #REQUIRED
+      id CDATA #REQUIRED
+  >
+]>
+
+<oks-data>
+
+<info name="" type="" num-of-items="29" oks-format="data" oks-version="862f2957270" created-by="" created-on="" last-modified-by="eflumerf" last-modified-on="ironvirt9.fnal.gov" last-modification-time="20261221T202831"/>
+
+<include>
+ <file path="schema/datafilter/datafilter.schema.xml"/>
+ <file path="schema/appmodel/fdmodules.schema.xml"/>
+ <file path="config/daqsystemtest/ccm.data.xml"/>
+</include>
+
+
+<obj class="ActionPlan" id="datafilter-conf">
+ <attr name="execution_policy" type="enum" val="modules-in-parallel"/>
+ <rel name="command" class="FSMCommand" id="conf"/>
+ <rel name="steps">
+  <ref class="DaqModulesGroupByType" id="datafilter-modules"/>
+ </rel>
+</obj>
+
+<obj class="ActionPlan" id="datafilter-start">
+ <attr name="execution_policy" type="enum" val="modules-in-parallel"/>
+ <rel name="command" class="FSMCommand" id="start"/>
+ <rel name="steps">
+  <ref class="DaqModulesGroupByType" id="datafilter-modules"/>
+ </rel>
+</obj>
+
+<obj class="ActionPlan" id="datafilter-stop">
+ <attr name="execution_policy" type="enum" val="modules-in-parallel"/>
+ <rel name="command" class="FSMCommand" id="stop"/>
+ <rel name="steps">
+  <ref class="DaqModulesGroupByType" id="datafilter-modules"/>
+ </rel>
+</obj>
+
+<obj class="ConnectionService" id="datafilter-connection-server">
+ <attr name="application_name" type="string" val="gunicorn"/>
+ <attr name="commandline_parameters" type="string">
+  <data val="-b"/>
+  <data val="0.0.0.0:${CONNECTION_PORT}"/>
+  <data val="--workers=1"/>
+  <data val="--worker-class=gthread"/>
+  <data val="--threads=2"/>
+  <data val="--timeout=5000000000"/>
+  <data val="--log-level=info"/>
+  <data val="connectivityserver.connectionflask:app"/>
+ </attr>
+ <attr name="threads" type="u16" val="1"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="exposes_service">
+  <ref class="Service" id="local-connectivity-service"/>
+ </rel>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+</obj>
+
+<obj class="DaqApplication" id="datafilter">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="exposes_service">
+  <ref class="Service" id="daqapp_control"/>
+ </rel>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules">
+  <ref class="DataFilter" id="DataFilter_0"/>
+ </rel>
+ <rel name="action_plans">
+  <ref class="ActionPlan" id="datafilter-conf"/>
+  <ref class="ActionPlan" id="datafilter-start"/>
+  <ref class="ActionPlan" id="datafilter-stop"/>
+ </rel>
+</obj>
+
+<obj class="DaqApplication" id="filterorchestrator">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="exposes_service">
+  <ref class="Service" id="daqapp_control"/>
+ </rel>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules">
+  <ref class="FilterOrchestrator" id="FilterOrchestrator_0"/>
+ </rel>
+ <rel name="action_plans">
+  <ref class="ActionPlan" id="datafilter-conf"/>
+  <ref class="ActionPlan" id="datafilter-start"/>
+  <ref class="ActionPlan" id="datafilter-stop"/>
+ </rel>
+</obj>
+
+<obj class="DaqApplication" id="filterresultwriter">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="exposes_service">
+  <ref class="Service" id="daqapp_control"/>
+ </rel>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules">
+  <ref class="FilterResultWriter" id="FilterResultWriter_0"/>
+ </rel>
+ <rel name="action_plans">
+  <ref class="ActionPlan" id="datafilter-conf"/>
+  <ref class="ActionPlan" id="datafilter-start"/>
+  <ref class="ActionPlan" id="datafilter-stop"/>
+ </rel>
+</obj>
+
+<obj class="DaqApplication" id="trdispatcher">
+ <attr name="application_name" type="string" val="daq_application"/>
+ <rel name="runs_on" class="VirtualHost" id="vlocalhost"/>
+ <rel name="exposes_service">
+  <ref class="Service" id="daqapp_control"/>
+ </rel>
+ <rel name="opmon_conf" class="OpMonConf" id="slow-all-monitoring"/>
+ <rel name="modules">
+  <ref class="TRDispatcher" id="TRDispatcher_0"/>
+ </rel>
+ <rel name="action_plans">
+  <ref class="ActionPlan" id="datafilter-conf"/>
+  <ref class="ActionPlan" id="datafilter-start"/>
+  <ref class="ActionPlan" id="datafilter-stop"/>
+ </rel>
+</obj>
+
+<obj class="DaqModulesGroupByType" id="datafilter-modules">
+ <attr name="optional" type="bool" val="1"/>
+ <attr name="modules" type="class">
+  <data val="DataFilter"/>
+  <data val="FilterOrchestrator"/>
+  <data val="FilterResultWriter"/>
+  <data val="TRDispatcher"/>
+ </attr>
+</obj>
+
+<obj class="DataFilter" id="DataFilter_0">
+ <attr name="send_timeout_ms" type="u32" val="1000"/>
+ <attr name="recv_timeout_ms" type="u32" val="1000"/>
+ <attr name="enable_df_influx" type="bool" val="0"/>
+ <attr name="df_influx_poll_interval_s" type="u32" val="5"/>
+ <attr name="enable_frame_filter" type="bool" val="0"/>
+ <attr name="roi_peak_threshold" type="u16" val="100"/>
+ <attr name="roi_channel_window" type="u16" val="10"/>
+ <attr name="enable_roi_filter" type="bool" val="0"/>
+ <attr name="prefetch_window" type="u32" val="4"/>
+ <attr name="filter_threads" type="u16" val="1"/>
+ <rel name="inputs">
+  <ref class="NetworkConnection" id="bookkeeping0"/>
+  <ref class="NetworkConnection" id="conn_A0_G0_C0_"/>
+  <ref class="NetworkConnection" id="TR_tracking2"/>
+ </rel>
+ <rel name="outputs">
+  <ref class="NetworkConnection" id="trdispatcher1"/>
+  <ref class="NetworkConnection" id="conn_A1_G0_C0_"/>
+  <ref class="NetworkConnection" id="FO_ctrl0"/>
+  <ref class="NetworkConnection" id="trwriter0"/>
+  <ref class="NetworkConnection" id="bookkeeping1"/>
+  <ref class="NetworkConnection" id="bookkeeping2"/>
+ </rel>
+</obj>
+
+<obj class="DetectorConfig" id="datafilter-detector">
+ <attr name="tpg_channel_map" type="string" val="PD2HDTPCChannelMap"/>
+ <attr name="clock_speed_hz" type="u32" val="62500000"/>
+ <attr name="op_env" type="string" val="integtest"/>
+ <attr name="offline_data_stream" type="string" val="cosmics"/>
+</obj>
+
+<obj class="FilterOrchestrator" id="FilterOrchestrator_0">
+ <attr name="send_timeout_ms" type="u32" val="1000"/>
+ <attr name="recv_timeout_ms" type="u32" val="1000"/>
+ <rel name="inputs">
+  <ref class="NetworkConnection" id="FO_ctrl0"/>
+  <ref class="NetworkConnection" id="TR_tracking0"/>
+  <ref class="NetworkConnection" id="trdispatcher1"/>
+ </rel>
+ <rel name="outputs">
+  <ref class="NetworkConnection" id="trdispatcher0"/>
+ </rel>
+</obj>
+
+<obj class="FilterResultWriter" id="FilterResultWriter_0">
+ <attr name="send_timeout_ms" type="u32" val="1000"/>
+ <attr name="recv_timeout_ms" type="u32" val="1000"/>
+ <attr name="odir" type="string" val="."/>
+ <attr name="output_h5_filename" type="string" val="datafilter"/>
+ <rel name="inputs">
+  <ref class="NetworkConnection" id="TR_tracking0"/>
+  <ref class="NetworkConnection" id="conn_A1_G0_C0_"/>
+  <ref class="NetworkConnection" id="bookkeeping1"/>
+  <ref class="NetworkConnection" id="trwriter0"/>
+ </rel>
+ <rel name="outputs">
+  <ref class="NetworkConnection" id="TR_tracking0"/>
+  <ref class="NetworkConnection" id="bookkeeping0"/>
+ </rel>
+</obj>
+
+<obj class="NetworkConnection" id="FO_ctrl0">
+ <attr name="data_type" type="string" val="init_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="TR_tracking0">
+ <attr name="data_type" type="string" val="init_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="TR_tracking1">
+ <attr name="data_type" type="string" val="init_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="TR_tracking2">
+ <attr name="data_type" type="string" val="init_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="bookkeeping0">
+ <attr name="data_type" type="string" val="bk_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="bookkeeping1">
+ <attr name="data_type" type="string" val="bk_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="bookkeeping2">
+ <attr name="data_type" type="string" val="bk_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="conn_A0_G0_C0_">
+ <attr name="data_type" type="string" val="TriggerRecord"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kPubSub"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="conn_A1_G0_C0_">
+ <attr name="data_type" type="string" val="TriggerRecord"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kPubSub"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="trdispatcher0">
+ <attr name="data_type" type="string" val="init_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="trdispatcher1">
+ <attr name="data_type" type="string" val="init_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="NetworkConnection" id="trwriter0">
+ <attr name="data_type" type="string" val="init_t"/>
+ <attr name="send_timeout_ms" type="u32" val="10"/>
+ <attr name="recv_timeout_ms" type="u32" val="10"/>
+ <attr name="connection_type" type="enum" val="kSendRecv"/>
+ <rel name="associated_service" class="Service" id="datafilter-network"/>
+</obj>
+
+<obj class="Segment" id="datafilter-segment">
+ <rel name="applications">
+  <ref class="DaqApplication" id="datafilter"/>
+  <ref class="DaqApplication" id="filterorchestrator"/>
+  <ref class="DaqApplication" id="filterresultwriter"/>
+  <ref class="DaqApplication" id="trdispatcher"/>
+ </rel>
+ <rel name="controller" class="RCApplication" id="root-controller"/>
+</obj>
+
+<obj class="Service" id="datafilter-network">
+ <attr name="protocol" type="string" val="tcp"/>
+ <attr name="port" type="u16" val="0"/>
+</obj>
+
+<obj class="Session" id="datafilter-session">
+ <attr name="data_request_timeout_ms" type="u32" val="1000"/>
+ <attr name="data_rate_slowdown_factor" type="u32" val="1"/>
+ <attr name="controller_log_level" type="enum" val="INFO"/>
+ <rel name="connectivity_service" class="ConnectivityService" id="local-connectivity-service-config"/>
+ <rel name="environment">
+  <ref class="VariableSet" id="local-variables"/>
+ </rel>
+ <rel name="segment" class="Segment" id="datafilter-segment"/>
+ <rel name="infrastructure_applications">
+  <ref class="ConnectionService" id="datafilter-connection-server"/>
+ </rel>
+ <rel name="detector_configuration" class="DetectorConfig" id="datafilter-detector"/>
+ <rel name="opmon_uri" class="OpMonURI" id="local-opmon-uri"/>
+</obj>
+
+<obj class="TRDispatcher" id="TRDispatcher_0">
+ <attr name="send_timeout_ms" type="u32" val="1000"/>
+ <attr name="recv_timeout_ms" type="u32" val="1000"/>
+ <attr name="storage_pathname" type="string" val="."/>
+ <attr name="is_from_storage" type="bool" val="0"/>
+ <attr name="input_h5_filename" type="string" val="unused.hdf5"/>
+ <attr name="json_file" type="string" val="hdf5_files_list.json"/>
+ <attr name="generate_trigger_record" type="bool" val="1"/>
+ <attr name="generate_time_slice" type="bool" val="0"/>
+ <attr name="parallel_send" type="bool" val="0"/>
+ <attr name="number_generated_events" type="u32" val="10"/>
+ <attr name="generated_window" type="u32" val="4"/>
+ <rel name="inputs">
+  <ref class="NetworkConnection" id="TR_tracking0"/>
+  <ref class="NetworkConnection" id="trdispatcher0"/>
+  <ref class="NetworkConnection" id="TR_tracking1"/>
+  <ref class="NetworkConnection" id="bookkeeping2"/>
+ </rel>
+ <rel name="outputs">
+  <ref class="NetworkConnection" id="conn_A0_G0_C0_"/>
+  <ref class="NetworkConnection" id="bookkeeping0"/>
+  <ref class="NetworkConnection" id="TR_tracking2"/>
+ </rel>
+</obj>
+
+</oks-data>

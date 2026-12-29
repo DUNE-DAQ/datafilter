@@ -28,18 +28,6 @@ void TRDispatcher::init(std::shared_ptr<appfwk::ConfigurationManager> mcfg) {
 
   m_mcfg = mcfg;
 
-  try {
-    m_confdb = std::make_shared<dunedaq::conffwk::Configuration>(m_oksConfig);
-  } catch (conffwk::Generic &exc) {
-    // Throw instead of logging and continuing with a null m_confdb.
-    throw appfwk::CommandFailed(ERS_HERE, get_name(), "init",
-                                std::string("Failed to load OKS database: ") +
-                                    exc.what());
-  }
-
-  m_confdb->get<dunedaq::confmodel::Queue>(m_queues);
-  m_confdb->get<dunedaq::confmodel::NetworkConnection>(m_networkconnections);
-
   // get TRDispatcher attributes.
   auto mdal = mcfg->get_dal<dunedaq::datafilter::dal::TRDispatcher>(get_name());
 
@@ -92,26 +80,17 @@ void TRDispatcher::init(std::shared_ptr<appfwk::ConfigurationManager> mcfg) {
          << "  m_is_from_storage " << m_is_from_storage;
 }
 
-void TRDispatcher::do_conf(const data_t &) {
-  // auto iom = iomanager::IOManager::get();
+void TRDispatcher::do_conf(const CommandData_t &) {
   TLOG() << get_name() << " do_conf()";
-  dunedaq::opmonlib::TestOpMonManager opmgr;
-  try {
-    TLOG() << "Configure IOManager...";
-    get_iomanager()->configure(m_session_name, m_queues, m_networkconnections,
-                               nullptr, opmgr);
-  } catch (const std::exception &e) {
-    TLOG() << "Failed to configure IOManager. " << e.what();
-    throw;
-  }
 
   // use the first only, for now.
-  m_trdispatcher_req_rx = m_cx.trdispatcher_req_rx.front();
-  if (m_trdispatcher_req_rx.empty()) {
+  if (m_cx.trdispatcher_req_rx.empty()) {
     TLOG() << "WARNING: No handshake receiver UID could be resolved from "
            << "ConnectionsBuilder::trdispatcher_req; falling back to legacy "
               "'trdispatcher0'.";
     m_trdispatcher_req_rx = "trdispatcher0"; // legacy fallback
+  } else {
+    m_trdispatcher_req_rx = m_cx.trdispatcher_req_rx.front();
   }
 
   // log discovered outputs
@@ -150,7 +129,8 @@ void TRDispatcher::do_conf(const data_t &) {
   TLOG() << get_name() << ": exist do_conf()";
 }
 
-void TRDispatcher::do_start(const data_t &) {
+void TRDispatcher::do_start(const CommandData_t &payload) {
+  run_number = payload.value<dunedaq::daqdataformats::run_number_t>("run", 53);
   TLOG() << "TRD do_start(): ENTER, m_start_barrier=" << m_start_barrier.load()
          << " m_keep_running=" << m_keep_running.load();
 
@@ -512,7 +492,7 @@ void TRDispatcher::get_from_storage() {
   }
 }
 
-void TRDispatcher::do_stop(const data_t &) {
+void TRDispatcher::do_stop(const CommandData_t &) {
   TLOG() << "TRD do_stop() called, m_keep_running was="
          << m_keep_running.load();
   // Signal receive() to wake up and return; the WorkerThread loop uses
